@@ -18,3 +18,7 @@ npm run build
 ```
 
 Use Vercel's existing Vite settings. Start at /; all collection and product deep links use the existing SPA rewrite. The current main branch is untouched.
+
+## Full navigation and members area
+
+The mobile dropdown now follows the original Wix menu and includes each collection and account route. Login/register screens match the original full-screen layout and use the existing Supabase auth configuration (OAuth providers must be enabled to work). Member profile and addresses are saved to the signed-in user’s own auth metadata. The wallet routes users to the original store for secure payment method management. The order-history screen is ready for the restricted member-order RPC in `supabase/migrations/20261211000000_eomc_member_orders.sql`; apply that migration to the correct Supabase project to enable replica order history. Historical Wix orders and saved cards remain with Wix. The cart-page and checkout screens share the local shopping bag; actual payments remain on the original site. The owner-only Wix member page layout could not be inspected without a signed-in member session, so those screens are visually reconstructed from the supplied navigation and existing brand style.
