@@ -1,10 +1,11 @@
 import WixReplica from './WixReplica';
+import StoreAdmin from './StoreAdmin';
 import LegacyApp from './LegacyApp';
 
 export default function App() {
-  // Keep the original admin, account, and database routes intact on this preview branch.
   const path = window.location.pathname;
-  if (/^\/(admin|order-confirmation|page)(\/|$)/.test(path)) {
+  if (/^\/admin(\/|$)/.test(path)) return <StoreAdmin />;
+  if (/^\/(order-confirmation|page)(\/|$)/.test(path)) {
     return <LegacyApp />;
   }
   return <WixReplica />;

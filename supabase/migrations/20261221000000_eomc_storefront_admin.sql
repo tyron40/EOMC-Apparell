@@ -1,0 +1,136 @@
+begin;
+create table if not exists public.eomc_admins (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+create table if not exists public.eomc_catalog (
+  slug text primary key check (slug ~ '^[a-z0-9-]+$'),
+  data jsonb not null check (jsonb_typeof(data) = 'object'),
+  published boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.eomc_pages (
+  path text primary key check (path ~ '^/[a-z0-9/-]*$'),
+  data jsonb not null check (jsonb_typeof(data) = 'object'),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.eomc_orders (
+  id uuid primary key default gen_random_uuid(),
+  request_key uuid unique,
+  user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  customer jsonb not null,
+  items jsonb not null,
+  total_cents integer not null check (total_cents >= 0),
+  payment_status text not null default 'unpaid' check (payment_status in ('unpaid','paid','refunded')),
+  payment_reference text not null default '',
+  fulfillment text not null default 'new' check (fulfillment in ('new','processing','shipped','delivered','cancelled')),
+  carrier text not null default '',
+  tracking text not null default '',
+  label_url text not null default '',
+  notes text not null default '',
+  stripe_session_id text unique
+);
+alter table public.eomc_admins enable row level security;
+alter table public.eomc_catalog enable row level security;
+alter table public.eomc_pages enable row level security;
+alter table public.eomc_orders enable row level security;
+revoke all on public.eomc_admins, public.eomc_catalog, public.eomc_pages, public.eomc_orders from anon, authenticated;
+grant select on public.eomc_admins to authenticated;
+grant select on public.eomc_catalog, public.eomc_pages to anon, authenticated;
+grant insert, update, delete on public.eomc_catalog, public.eomc_pages to authenticated;
+grant select, insert, update on public.eomc_orders to authenticated;
+
+drop policy if exists "EOMC read own role" on public.eomc_admins;
+create policy "EOMC read own role" on public.eomc_admins for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "EOMC public catalog" on public.eomc_catalog;
+create policy "EOMC public catalog" on public.eomc_catalog for select to anon, authenticated using (published);
+drop policy if exists "EOMC public pages" on public.eomc_pages;
+create policy "EOMC public pages" on public.eomc_pages for select to anon, authenticated using (path <> '/settings/shipping');
+drop policy if exists "EOMC manage catalog" on public.eomc_catalog;
+create policy "EOMC manage catalog" on public.eomc_catalog to authenticated using (exists (select 1 from public.eomc_admins where user_id = (select auth.uid()))) with check (exists (select 1 from public.eomc_admins where user_id = (select auth.uid())));
+drop policy if exists "EOMC manage pages" on public.eomc_pages;
+create policy "EOMC manage pages" on public.eomc_pages to authenticated using (exists (select 1 from public.eomc_admins where user_id = (select auth.uid()))) with check (exists (select 1 from public.eomc_admins where user_id = (select auth.uid())));
+drop policy if exists "EOMC manage orders" on public.eomc_orders;
+create policy "EOMC manage orders" on public.eomc_orders to authenticated using (exists (select 1 from public.eomc_admins where user_id = (select auth.uid()))) with check (exists (select 1 from public.eomc_admins where user_id = (select auth.uid())));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('eomc-media','eomc-media',true,52428800,array['image/jpeg','image/png','image/webp','image/avif','video/mp4','model/gltf-binary','application/octet-stream'])
+on conflict (id) do nothing;
+drop policy if exists "EOMC upload media" on storage.objects;
+create policy "EOMC upload media" on storage.objects for insert to authenticated
+with check (bucket_id = 'eomc-media' and exists (select 1 from public.eomc_admins where user_id = (select auth.uid())));
+
+
+-- Customer order submission is optional. Orders are priced from the server-side catalog.
+create schema if not exists eomc_private;
+revoke all on schema eomc_private from public;
+grant usage on schema eomc_private to authenticated, anon;
+create or replace function eomc_private.place_order(request_id uuid, contact jsonb, cart jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare entry jsonb; product jsonb; order_lines jsonb := '[]'; cents integer; quantity integer; total integer := 0; created_id uuid;
+begin
+  if request_id is null or jsonb_typeof(contact) is distinct from 'object' or octet_length(contact::text) > 4000
+     or coalesce(contact->>'email','') !~* '^[^ @]+@[^ @]+\.[^ @]+$'
+     or exists (select 1 from unnest(array['name','address','city','region','postal','country']) k where length(btrim(coalesce(contact->>k,''))) < 1)
+     or jsonb_typeof(cart) is distinct from 'array'
+  then raise exception 'Enter a complete shipping address and email.'; end if;
+  if jsonb_array_length(cart) not between 1 and 20 or octet_length(cart::text) > 16000 then raise exception 'Check your cart.'; end if;
+  if not exists(select 1 from public.eomc_pages where path='/checkout' and data->>'acceptOrders'='true') then
+    raise exception 'Order requests are currently closed.';
+  end if;
+  for entry in select value from jsonb_array_elements(cart) loop
+    product := null;
+    select data into product from public.eomc_catalog where slug=entry->>'slug' and published;
+    if product is null or product->>'a' = 'OUT_OF_STOCK' then raise exception 'An item is no longer available.'; end if;
+    if coalesce(entry->>'qty','') !~ '^[1-9][0-9]?$' then raise exception 'Invalid quantity.'; end if;
+    quantity := (entry->>'qty')::integer;
+    cents := round((product->>'p')::numeric * 100);
+    if cents < 0 or cents > 10000000 then raise exception 'Invalid product price.'; end if;
+    total := total + cents * quantity;
+    if total > 100000000 then raise exception 'Order total is too large.'; end if;
+    order_lines := order_lines || jsonb_build_array(jsonb_build_object('slug',product->>'s','name',product->>'n','qty',quantity,'unit_cents',cents,'choices',left(coalesce(entry->>'choices',''),300)));
+  end loop;
+  insert into public.eomc_orders(request_key,user_id,customer,items,total_cents)
+  values(request_id,auth.uid(),contact,order_lines,total)
+  on conflict(request_key) do nothing returning id into created_id;
+  if created_id is null then
+    select id into created_id from public.eomc_orders where request_key=request_id and customer=contact and items=order_lines;
+  end if;
+  if created_id is null then raise exception 'This order request has already been used.'; end if;
+  return created_id;
+end $$;
+revoke all on function eomc_private.place_order(uuid,jsonb,jsonb) from public;
+grant execute on function eomc_private.place_order(uuid,jsonb,jsonb) to anon,authenticated;
+create or replace function public.eomc_place_order(request_id uuid, contact jsonb, cart jsonb)
+returns uuid language sql security invoker set search_path = '' as $$
+  select eomc_private.place_order(request_id,contact,cart);
+$$;
+revoke all on function public.eomc_place_order(uuid,jsonb,jsonb) from public;
+grant execute on function public.eomc_place_order(uuid,jsonb,jsonb) to anon,authenticated;
+
+
+create or replace function eomc_private.customer_order_history()
+returns table(id uuid, order_number text, status text, total numeric, created_at timestamptz)
+language sql stable security definer set search_path = '' as $
+  select o.id, upper(left(o.id::text,8)),
+    o.fulfillment || ' · ' || o.payment_status,
+    o.total_cents::numeric / 100, o.created_at
+  from public.eomc_orders o
+  where auth.uid() is not null and o.user_id = auth.uid()
+  order by o.created_at desc
+  limit 500;
+$;
+revoke all on function eomc_private.customer_order_history() from public, anon;
+grant execute on function eomc_private.customer_order_history() to authenticated;
+create or replace function public.eomc_customer_order_history()
+returns table(id uuid, order_number text, status text, total numeric, created_at timestamptz)
+language sql stable security invoker set search_path = '' as $
+  select * from eomc_private.customer_order_history();
+$;
+revoke all on function public.eomc_customer_order_history() from public, anon;
+grant execute on function public.eomc_customer_order_history() to authenticated;
+
+insert into public.eomc_catalog(slug,data)
+select item->>'s', item from jsonb_array_elements('[{"id":"b291c4a7-945a-e42a-4a1e-79dbd4141f0a","n":"Puffer Set (cheetah print)","s":"puffer-set-cheetah-print","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_62d589fbb034426f852c7a2f168b8ab6~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"ee4b66d1-97c5-2d11-bb26-92530ad1624e","n":"Puffer Set (red)","s":"puffer-set-red","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_3b8f315a8bcd46c19674208047aaaf02~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"957343a6-efb7-6ac5-5893-fc63cf67c9c6","n":"WindBreaker (brown/burg)","s":"windbreaker-brown-burg","p":"110.00","a":"IN_STOCK","i":["6297e0_78d9e83bf0a340648c64f5b0275f1b83~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"2d6a475a-fb07-8d6f-a3f7-6d7c35a064df","n":"WindBreaker (brown/pnk)","s":"windbreaker-brown-pnk","p":"110.00","a":"IN_STOCK","i":["6297e0_3984e234a6144e9b8f25d1de4e2d4ee5~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"9379c8e1-128d-6854-9072-df231c8e4db4","n":"Bear Minumum Bag (red)","s":"bear-minumum-bag-red","p":"90.00","a":"IN_STOCK","i":["6297e0_181ca8053b284b26a6bb013c5c1b8b50~mv2.jpg"],"o":[{"n":"small","c":["small"]}],"d":""},{"id":"c8794b42-1a87-4aa1-5691-66915795d1dd","n":"Bear Minumum Bag (brown)","s":"bear-minumum-bag-brown","p":"90.00","a":"IN_STOCK","i":["6297e0_556dc290d99e44f68c4eed8e94b1412f~mv2.jpg"],"o":[{"n":"small","c":["small"]}],"d":""},{"id":"62c821ed-66c2-3a98-b90f-1759d0371228","n":"Bear Minumum Bag (pur)","s":"bear-minumum-bag-pur","p":"90.00","a":"IN_STOCK","i":["6297e0_67fc7e2ed8b240dd8505e3a3c26baf8c~mv2.jpg"],"o":[{"n":"small","c":["small"]}],"d":""},{"id":"9d2e5b77-703b-dff2-f256-041f26abafae","n":"Bear Minumum Bag (pnk)","s":"bear-minumum-bag-pnk","p":"90.00","a":"IN_STOCK","i":["6297e0_8b0008e7483747ebbc9dcd05b5611467~mv2.jpg"],"o":[{"n":"small","c":["small"]}],"d":""},{"id":"bfddb44d-a5c5-748a-43a0-dc938abbe0b7","n":"Bear Minumum Bag (blue)","s":"bear-minumum-bag-blue","p":"90.00","a":"IN_STOCK","i":["6297e0_ea4722e9728b41258b45ddae5002d15f~mv2.jpg"],"o":[{"n":"small","c":["small"]}],"d":""},{"id":"3f7b44ce-2d7e-3fe6-de2c-b4217203f22d","n":"WindBreaker (green/org)","s":"windbreaker-green-org","p":"110.00","a":"IN_STOCK","i":["6297e0_9b2c7d18cbda4f799109762efba83739~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"e31df550-3743-c251-2aa4-f06928235083","n":"WindBreaker (blk)","s":"windbreaker-blk","p":"110.00","a":"IN_STOCK","i":["6297e0_7051310e335e482b904540a8de385f4f~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"30e04a73-179a-f450-cef4-03c4e3dfaa05","n":"WindBreaker (blu/yellow)","s":"windbreaker-blu-yellow","p":"110.00","a":"IN_STOCK","i":["6297e0_58576ca9406045fc8a06997879d01de5~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"6cf3849d-67a4-461a-c591-02c93341206e","n":"WindBreaker (pnk/pur)","s":"windbreaker-pnk-pur","p":"110.00","a":"IN_STOCK","i":["6297e0_a687faf5b27a40aca1d6e01eedccef0f~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"c72b3aa0-4029-5092-3424-9f96d3ba3240","n":"WindBreaker (camo)","s":"windbreaker-camo","p":"110.00","a":"IN_STOCK","i":["6297e0_c0225fc1551e4461b6e2161af5d94efa~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"8305b29b-f42a-77fc-54c2-ad3d8d9d0a17","n":"WindBreaker (blue)","s":"copy-of-windbreaker-blue","p":"110.00","a":"IN_STOCK","i":["6297e0_3a219fe6dd864bfd85cec73bc60c0150~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"0d88a8b2-0d4b-ca26-2d0a-2e5ed3f83bf8","n":"WindBreaker (red)","s":"windbreaker-red","p":"110.00","a":"IN_STOCK","i":["6297e0_3ea39a94451d4ef3bde9347df4ad5c67~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","L","XL","XXL","3XL"]}],"d":""},{"id":"437b4eb2-b17b-c476-705b-26c1c3432495","n":"Long Sleeve Jersey (PNK)","s":"copy-of-jersey-purp-6","p":"60.00","a":"IN_STOCK","i":["6297e0_d19ac31966314ef3afe9611c128f96e6~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"3f11a1a6-1251-aa66-ea91-6e0d9659182e","n":"Long Sleeve Jersey (ORG)","s":"copy-of-jersey-purp-5","p":"60.00","a":"IN_STOCK","i":["6297e0_d85bc9a0c3f44a12b691d5c158443dc6~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"35de5953-fd61-008d-c37d-66a6ee471feb","n":"Long Sleeve Jersey (YELLOW)","s":"copy-of-jersey-purp-4","p":"60.00","a":"IN_STOCK","i":["6297e0_5223faa504c34c9f82551ae47d40d94c~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"72c66255-8b53-16ef-4ef5-4323d758d639","n":"Long Sleeve Jersey (GREEN)","s":"copy-of-jersey-purp-3","p":"60.00","a":"IN_STOCK","i":["6297e0_e487012ad7774c8bbf36b9a46a825855~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"c1522840-b485-cbdc-f872-b6b85b6bff44","n":"Long Sleeve Jersey (GREY)","s":"copy-of-jersey-purp-2","p":"60.00","a":"IN_STOCK","i":["6297e0_7010adf6a0c34d8786fa43d8431563a0~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"5fb5e00f-9e0a-7cf0-e13d-69ab246441e9","n":"Long Sleeve Jersey (BLU)","s":"copy-of-jersey-purp-1","p":"60.00","a":"IN_STOCK","i":["6297e0_36750175a40b4c308034f7ed4fd2dfc1~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"c22f167f-ce2c-1fe0-4251-01e4e7d27a29","n":"Long Sleeve Jersey (RED)","s":"copy-of-jersey-purp","p":"60.00","a":"IN_STOCK","i":["6297e0_7cf9a4e0b6e3480bb8dbb911576b62fb~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"a736b448-07aa-ccf1-8628-2f5d728d74a8","n":"Long Sleeve Jersey (PURP)","s":"jersey-purp","p":"60.00","a":"IN_STOCK","i":["6297e0_1ac294183ab34511a60ed7062a2707cc~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"45ee4794-d7ae-9b0c-8e90-488c7e014f2a","n":"Jersey (ORG)","s":"jersey-org","p":"60.00","a":"IN_STOCK","i":["6297e0_2e72b863b7bd42db92b53568721cd4e5~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"c6acd548-8a2e-9ec3-c606-825f2188ae73","n":"Jersey(BURG)","s":"jersey-3","p":"60.00","a":"IN_STOCK","i":["6297e0_0a366a4e7dbf43d2927e946edb3e3474~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"b3081f0d-97a6-908a-4191-0c2e8fa4dfd1","n":"Jersey (BLU)","s":"jersey-2","p":"60.00","a":"IN_STOCK","i":["6297e0_acb9c4dc7d03478c9506cac4f7591aee~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"089deb35-8496-d896-54a8-1156a1aa77a8","n":"Jersey (RED/YELL)","s":"jersey-1","p":"60.00","a":"IN_STOCK","i":["6297e0_e511acf0d01e492d8b4c2d9cb0389b7e~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"112414d9-69a4-b790-1986-c4f185f38e54","n":"Jersey (PNK)","s":"copy-of-jersey","p":"60.00","a":"IN_STOCK","i":["6297e0_a592f237f18a40bba77506592b5e642f~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"7ccccb51-d089-fb85-04cd-9341ef572fb5","n":"Jersey (BLK)","s":"jersey","p":"60.00","a":"IN_STOCK","i":["6297e0_4581481a45b247cfab0d672a943644dc~mv2.jpg"],"o":[{"n":"Size","c":["S","M","L","XL","XXL"]}],"d":""},{"id":"f41e072e-e289-1a03-8834-43b8b49e9e0a","n":"PPP SET","s":"copy-of-copy-of-copy-of-ppp-set-blu","p":"115.00","a":"IN_STOCK","i":["6297e0_8e30c9121af844a3b1e843f88896d8be~mv2.jpeg","6297e0_a0476e673ff24a88b5d82413dd05f7a8~mv2.jpeg","6297e0_a28e42cd7fd94f77b1ff0d77e24be2d1~mv2.jpeg","6297e0_d69ba665f9bd41758e87038617d15f90~mv2.jpeg","6297e0_986b3e946ac84692b7228800fef251ea~mv2.jpeg"],"o":[{"n":"blue","c":["blue"]},{"n":"purple","c":["purple"]},{"n":"red","c":["red"]},{"n":"pink","c":["pink"]},{"n":"black","c":["black"]}],"d":""},{"id":"2c56e934-62fd-7adc-b929-9faa2d2cf201","n":"PPP SET (red)","s":"copy-of-copy-of-ppp-set-red","p":"115.00","a":"IN_STOCK","i":["6297e0_a28e42cd7fd94f77b1ff0d77e24be2d1~mv2.jpeg"],"o":[],"d":""},{"id":"5bcb5e70-c16f-3d56-4a55-f3868863ebb2","n":"PPP SET (PUR)","s":"copy-of-copy-of-ppp-set-purp","p":"115.00","a":"IN_STOCK","i":["6297e0_a0476e673ff24a88b5d82413dd05f7a8~mv2.jpeg"],"o":[],"d":""},{"id":"340b2823-99eb-e65d-ddb0-a31e4162a7b5","n":"PPP SET (pnk)","s":"copy-of-ppp-set-pnk","p":"115.00","a":"IN_STOCK","i":["6297e0_d69ba665f9bd41758e87038617d15f90~mv2.jpeg"],"o":[],"d":""},{"id":"2c71ce67-fa8d-2a44-7d6a-53b7f17809c7","n":"PPP SET (blk/pnk)","s":"ppp-set-blk-pnk","p":"115.00","a":"IN_STOCK","i":["6297e0_986b3e946ac84692b7228800fef251ea~mv2.jpeg"],"o":[],"d":""},{"id":"5ad985a4-e764-64c9-4ff8-33fcbf9d1ea4","n":"ONE BAD A** FIT (BLU/RED)","s":"one-bad-a-fit-blu-red","p":"125.00","a":"OUT_OF_STOCK","i":["6297e0_bac9cb7ee87d4469a6b3b13db9af305b~mv2.jpg","6297e0_c91adeee223a4cee85772930afb5c528~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"ed4f0e7e-b85f-f492-7823-dccd05de9164","n":"ONE BAD A** FIT (BLK/RED)","s":"one-bad-a-fit-blk-red","p":"125.00","a":"IN_STOCK","i":["6297e0_0ea190d4d93f404ca5dd135adece345d~mv2.png","6297e0_1a6250480ed24e2a950c1ccd693985cc~mv2.png"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"5b0b4e37-16e7-57fd-6098-ede3993d6b2f","n":"ONE BAD A** FIT (BLK/ORG)","s":"one-bad-a-fit-blk-org","p":"125.00","a":"IN_STOCK","i":["6297e0_bd2370b6b39745cfb303579f83d0381e~mv2.jpg","6297e0_a017a2885b14403f95568f92822f4cc2~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"105003a0-7616-41bf-9239-2f6f620886c6","n":"ONE BAD A** FIT (WHT/BLK)","s":"leatherset-wht-blk","p":"125.00","a":"IN_STOCK","i":["6297e0_568def3388ad4e40abce417469ffae60~mv2.jpg","6297e0_51c5551f19704d0b9714b8018f2f394f~mv2.jpg","6297e0_17d7f91031f042c7b0b2256efdeec1b4~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"1045df2c-f27c-ae5a-9ab5-4f2ccc7466f1","n":"ONE BAD A** FIT (BLK/WHT) ","s":"leatherset-blk-wht","p":"125.00","a":"IN_STOCK","i":["6297e0_85a244d84d1749fa9b63faaf86e3f18c~mv2.jpg","6297e0_4b609b0a1a4640ceb510047fdaea8eb0~mv2.jpg","6297e0_c85f7142106b477fb9f773a390cc07e5~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"efe520ae-9492-0464-40b6-2de0a699b683","n":"PRETTY PAID & PUTUP T (BLK)","s":"pretty-paid-putup-t-pnk","p":"35.00","a":"OUT_OF_STOCK","i":["6297e0_eedab8f705414a4a9d61f8343f5561c2~mv2.jpg","6297e0_648a28df7fc94e0a9e11d427ac73a795~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"86089ab1-6b71-20ba-e489-34b0d0275ef1","n":"PRETTY PAID & PUTUP HOODIE (PUR)","s":"eomc-hoodie-pur","p":"80.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_a01eb9c01c81474291330b5a7d331cd5~mv2.jpg","6297e0_8f0f2b742e1346948d7a2b4a0faca01b~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL"]}],"d":""},{"id":"d523da03-08bc-3c3c-418e-4e4e4a93f4f0","n":"PRETTY PAID & PUTUP HOODIE (BLK)","s":"copy-of-copy-of-eomc-hoodie-blk","p":"80.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_1ad04d1b6cac47fba4a676f28c4d23e8~mv2.jpg","6297e0_c1b47b411e3f42c48ffa9887a933f077~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL"]}],"d":""},{"id":"ed58bd60-d41d-3e3f-f566-6d1e4bac6b8a","n":"PRETTY PAID & PUTUP HOODIE (PNK)","s":"copy-of-eomc-hoodie-pnk","p":"80.00","a":"IN_STOCK","i":["6297e0_dbf5fca715624c94b076050b2081f572~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL"]}],"d":""},{"id":"f76122e5-ebe8-0c2e-1a97-3585e76638d8","n":"PRETTY PAID & PUTUP HOODIE (BLU)","s":"eomc-hoodie-blu","p":"80.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_f445ab7177534816858422cdf0b45dc0~mv2.png"],"o":[{"n":"Size","c":["Xs","S","M","L","XL"]}],"d":""},{"id":"48410f22-8a5a-d81b-09d6-c51920fcdc1e","n":"​Puffer Set (PNK/CAMO)","s":"copy-of-eomc-graphic-shorts-orange-6","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_57ff9738a6984217a81fc9ea1fd55e9e~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"e7f22e4a-bf66-23ba-270a-ebd8da6b8926","n":"​Puffer Sets","s":"copy-of-eomc-graphic-shorts-orange-5","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_b11b4e8e3f794f1bb44fc41e209221e5~mv2.jpg","6297e0_57ff9738a6984217a81fc9ea1fd55e9e~mv2.jpg","6297e0_a42bee1e1b6d46a6bbf05919d5b9031c~mv2.jpg","6297e0_7eacf0015d78442c94ee4151b892ee10~mv2.jpg","6297e0_2a9b54ad88c64601a8a108beafbcb172~mv2.jpg","6297e0_d53ea48291c245ecae83667b35cb4418~mv2.jpg","6297e0_62d589fbb034426f852c7a2f168b8ab6~mv2.jpg","6297e0_3b8f315a8bcd46c19674208047aaaf02~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]},{"n":"camo/org","c":["orange"]},{"n":"camo/pnk","c":["pink"]},{"n":"wht/pnk","c":["pink"]},{"n":"blk","c":["black"]},{"n":"purple","c":["purple"]}],"d":""},{"id":"614ffd61-d7e9-3b2a-f85f-642c966f4c9d","n":"​Puffer Set (BLU)","s":"copy-of-eomc-graphic-shorts-orange-4","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_c35191bbb62f4169ae13d769f5980950~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"a60253d1-aaa9-cc53-7531-07ed43cf3f86","n":"​Puffer Set (WHT)","s":"copy-of-eomc-graphic-shorts-orange-3","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_3e299f9750b346c397cdd5a9c8400a00~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"ad1533a8-4c11-634e-fe95-73a11fa07ead","n":"​Puffer Set (PNK)","s":"copy-of-eomc-graphic-shorts-orange-2","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_221e9ced77da4e489a782932624b3a3e~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"655b8519-9ec0-5592-818b-c51c8109e520","n":"​Puffer Set (PURP)","s":"copy-of-eomc-graphic-shorts-orange-1","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_e11ea8bf2a0d4ab18a67d976c39cb104~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"ebf07306-2f01-28a2-8e90-47d8c335b2c2","n":"​Puffer Set (BLK)","s":"copy-of-eomc-graphic-shorts-orange","p":"150.00","a":"OUT_OF_STOCK","i":["6297e0_45b46346cc884549b15c6d12b4e8af07~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""},{"id":"fc73f3af-76ea-8da5-25d5-3442070af9c3","n":"Outta Sight Long Sleeve (WHT)","s":"copy-of-outta-sight-long-sleeve-wht","p":"50.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_e91b668f830f463b95746d50a14552e7~mv2.jpg","6297e0_2a8aaf1a818f4425b683909c04fa682c~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL","XXL"]}],"d":""},{"id":"a0614919-555f-032e-42b1-afdbb9db0450","n":"Outta Sight Long Sleeve (BLK)","s":"outta-sight-long-sleeve-blk","p":"50.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_fab66accea2c49968ffb0658804887f3~mv2.jpg","6297e0_b59b4d4ae3e6477db9c107d73f9dcccc~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL","XXL"]}],"d":""},{"id":"450abeeb-9586-25ee-02e6-fb1cb06d496c","n":"EOMC Inspo Quote T-Shirt (BLK/WHT)","s":"eomc-inspo-quote-t-shirt-blk-wht-1","p":"35.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_4a19bc9edb1342eb91dd077b7b5f7473~mv2.jpg","6297e0_4b46ffe992174f96b146a2c91e9051b9~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL","XXL"]}],"d":""},{"id":"6ad312a5-3f03-efba-bfaa-2feeea402efb","n":"EOMC Inspo Quote T-Shirt (WHT/BLK))","s":"eomc-inspo-quote-t-shirt-blk-wht","p":"35.00","a":"PARTIALLY_OUT_OF_STOCK","i":["6297e0_10f4eca46da74d77bce6811677163f67~mv2.jpg","6297e0_be5342dce1064be78c006276fb32b1fb~mv2.jpg"],"o":[{"n":"Size","c":["Xs","S","M","L","XL","XXL"]}],"d":""},{"id":"6455c43c-aab1-3c5f-a23e-56eb0bc2a905","n":"Statement Tee (SUGAR PLUM)","s":"eomc-quote-t-shirt-pnk","p":"35.00","a":"OUT_OF_STOCK","i":["6297e0_96046dabb53c488384c07db1414f2e5f~mv2.jpg","6297e0_b025d5abd0b043b4bb8d9c362129dd3e~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"06637f92-93a0-b59d-a006-c76bb31350e8","n":"Statement Tee (COTTON CANDY)","s":"eomc-quote-t-shirt-wht-pnk","p":"40.00","a":"OUT_OF_STOCK","i":["6297e0_50ced05890f64381a117a2ab97b6cc3e~mv2.jpg","6297e0_f34a9bfdd44f4fac8347180a77e64514~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"a69b26f2-63e3-dc22-fbb7-7550f8bb3fbd","n":"Statement Tee (BLACK CAROLINA)","s":"eomc-quote-t-shirt-blk-blu","p":"40.00","a":"OUT_OF_STOCK","i":["6297e0_0a7056158fc54bd592b0c8d965955403~mv2.jpg","6297e0_bfeb19c9c1bc4c64ba7d843b940fd8a0~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"a47f735e-78ca-f1b7-54d1-0ff9b6fc4fa9","n":"Statement Tee (BLACK ROSE)","s":"eomc-quote-t-shirt-blk-pnk","p":"40.00","a":"OUT_OF_STOCK","i":["6297e0_42850ff685b0417ea2fbde4e81969d00~mv2.jpg","6297e0_e90717910a5c452c8820f56593946018~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"66368086-5586-c114-c76e-fa7ee712e506","n":"Statement Tee (CAROLINA CLASSIC)","s":"eomc-quote-t-shirt-wht-blu","p":"40.00","a":"OUT_OF_STOCK","i":["6297e0_2ccf344477ac4fa1a765189ca1711fad~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"2de770a9-01ff-3507-f16a-7a5c4690d9c4","n":"EOMC Graphic  Shorts (Purple)","s":"copy-of-copy-of-copy-of-eomc-graphic-shorts","p":"25.00","a":"OUT_OF_STOCK","i":["6297e0_a0c5f29b40234a54bed39a179adaea7f~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"41b1f59f-123b-4a23-4ea8-316b9c4e6450","n":"EOMC Graphic  Shorts (White)","s":"copy-of-copy-of-eomc-graphic-shorts","p":"25.00","a":"OUT_OF_STOCK","i":["6297e0_f9c071dd220e4549b4be3f756ec2314a~mv2.png"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"36459315-900a-880a-cd8a-c7e8d1af8fba","n":"EOMC Graphic  Shorts (Blue)","s":"copy-of-eomc-graphic-shorts","p":"25.00","a":"OUT_OF_STOCK","i":["6297e0_45857483bc27419aac113e3713c3a981~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"94182711-5dfb-fc22-5bed-105aa5bf9f92","n":"EOMC Graphic  Shorts (Pink)","s":"eomc-graphic-shorts-1","p":"25.00","a":"OUT_OF_STOCK","i":["6297e0_ae889a54400c4ce180d6614ba700c17d~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"e48ca36f-539f-3786-680c-5a82fb04f41e","n":"EOMC Graphic  Shorts (BLK)","s":"eomc-graphic-shorts","p":"25.00","a":"OUT_OF_STOCK","i":["6297e0_ff685d19647c4638b7b6cf849292f2ef~mv2.jpg","6297e0_10202a4d674e4d068ccc743416dac5da~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"cd59cd36-b6d2-2cf3-9d48-81793a7bdbbd","n":"Statement Tee (ORANGE C.R.E.A.M)","s":"eomc-quote-t-shirt","p":"40.00","a":"OUT_OF_STOCK","i":["6297e0_687dfb5ea87b4c3b8b8473166e2c5f2e~mv2.jpg","6297e0_11d279cbdb434e0091479848d8726310~mv2.jpg"],"o":[{"n":"Size","c":["Large","Medium","Small"]}],"d":""},{"id":"1a2d7e83-4bef-31d5-09e1-3326ee271c09","n":"EOMC Graphic Shorts (Orange)","s":"eomc-graphic-sweater-1","p":"35.00","a":"OUT_OF_STOCK","i":["6297e0_9098925f2aa24d1babcd0bd489c28b06~mv2.jpg"],"o":[{"n":"Size","c":["Small","Medium","Large"]}],"d":""}]'::jsonb) as src(item)
+on conflict (slug) do nothing;
+commit;
