@@ -3,7 +3,7 @@ import { supabase, supabaseConfigured } from './lib/supabase';
 import { blankContact, imageUrl, type Contact, type PageContent, type StoreProduct } from './storefrontContent';
 import { collections } from './wixReplicaData';
 import { homepageDefaults } from './WixReplica';
-import ProductSpin from './ProductSpin';
+import ProductSpin, { MIN_TURNTABLE_FRAMES } from './ProductSpin';
 import './StoreAdmin.css';
 
 type CatalogRow = { slug: string; data: StoreProduct; published: boolean };
@@ -41,10 +41,12 @@ function Field({ name, children }: { name: string; children: ReactNode }) {
 function Feedback({ children }: { children: ReactNode }) {
   return children ? <p className="e-admin-feedback" role="status">{children}</p> : null;
 }
-async function uploadMedia(files: FileList | null, append: (urls: string[]) => void) {
+async function uploadMedia(files: FileList | null, append: (urls: string[]) => void, sortByFilename: boolean) {
   if (!files?.length) return;
   const urls: string[] = [];
-  for (const file of Array.from(files)) {
+  const orderedFiles = Array.from(files);
+  if (sortByFilename) orderedFiles.sort((first, second) => first.name.localeCompare(second.name, undefined, { numeric: true }));
+  for (const file of orderedFiles) {
     const extension = file.name.split('.').at(-1)?.toLowerCase() || '';
     if (!['jpg', 'jpeg', 'png', 'webp', 'avif', 'mp4', 'glb'].includes(extension)) throw new Error('Choose an image, MP4 or GLB file.');
     const path = crypto.randomUUID() + '.' + extension;
@@ -57,8 +59,8 @@ async function uploadMedia(files: FileList | null, append: (urls: string[]) => v
   }
   append(urls);
 }
-function Upload({ onUploaded, multiple = false, accept = 'image/jpeg,image/png,image/webp,image/avif' }: {
-  onUploaded: (urls: string[]) => void; multiple?: boolean; accept?: string;
+function Upload({ onUploaded, multiple = false, sortByFilename = false, accept = 'image/jpeg,image/png,image/webp,image/avif' }: {
+  onUploaded: (urls: string[]) => void; multiple?: boolean; sortByFilename?: boolean; accept?: string;
 }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,15 +68,15 @@ function Upload({ onUploaded, multiple = false, accept = 'image/jpeg,image/png,i
     onChange={async event => {
       const input = event.currentTarget;
       setBusy(true); setMessage('');
-      try { await uploadMedia(input.files, onUploaded); setMessage('Uploaded. Save your changes to publish.'); }
+      try { await uploadMedia(input.files, onUploaded, sortByFilename); setMessage('Uploaded. Save your changes to publish.'); }
       catch (error) { setMessage(error instanceof Error ? error.message : String((error as {message?: string}).message || error)); }
       finally { input.value = ''; setBusy(false); }
     }} /><Feedback>{busy ? 'Uploading…' : message}</Feedback></div>;
 }
-function MediaList({ name, values, onChange }: { name: string; values: string[]; onChange: (items: string[]) => void }) {
+function MediaList({ name, values, onChange, sortByFilename = false }: { name: string; values: string[]; onChange: (items: string[]) => void; sortByFilename?: boolean }) {
   return <div>
     <Field name={name}><textarea value={values.join('\n')} rows={4} onChange={event => onChange(event.target.value.split('\n'))} /></Field>
-    <Upload multiple onUploaded={urls => onChange([...values.filter(Boolean), ...urls])} />
+    <Upload multiple sortByFilename={sortByFilename} onUploaded={urls => onChange([...values.filter(Boolean), ...urls])} />
     <div className="e-admin-thumbs">{values.filter(Boolean).slice(0, 12).map((value, index) => <img key={index} src={imageUrl(value)} alt={name + ' ' + (index + 1)} />)}</div>
   </div>;
 }
@@ -99,6 +101,10 @@ function ProductEditor({ rows, reload }: { rows: CatalogRow[]; reload: () => Pro
     if (!selected && rows.some(row => row.slug === slug)) { setMessage('That product slug is already in use.'); return; }
     const images = product.i.map(value => value.trim()).filter(Boolean);
     const frames = (product.frames || []).map(value => value.trim()).filter(Boolean);
+    if (frames.length && (frames.length < MIN_TURNTABLE_FRAMES || new Set(frames).size !== frames.length)) {
+      setMessage('Upload at least ' + MIN_TURNTABLE_FRAMES + ' distinct turntable frames covering a full circle.');
+      return;
+    }
     const model = product.model?.trim() || '';
     if (!product.n.trim() || !images.length || images.some(value => !imageUrl(value)) || frames.some(value => !imageUrl(value)) || (model && !model.startsWith('https://'))) {
       setMessage('Enter a name and valid image URLs or upload your files.'); return;
@@ -140,10 +146,13 @@ function ProductEditor({ rows, reload }: { rows: CatalogRow[]; reload: () => Pro
       <Field name="Description"><textarea value={product.d} onChange={event => patch({ d: event.target.value })} rows={4} /></Field>
       <Field name="Options, one per line (Size: S, M, L)"><textarea value={options} onChange={event => setOptions(event.target.value)} rows={3} /></Field>
       <MediaList name="Product photos, one URL per line" values={product.i} onChange={i => patch({ i })} />
-      <h3>3D and 360° rotation</h3>
+      <h3>Physical turntable / ghost mannequin</h3>
+      <p>Mount the garment on a ghost mannequin centered on a turntable. Lock the camera and lighting, then shoot 24 evenly spaced photos at 15° intervals, starting from the front. Keep the garment centered and omit the duplicate 360° frame.</p>
+      <p>Mask the mannequin consistently before upload. Name the frames 01, 02, 03 and so on in clockwise order. The uploader sorts each batch by filename. Upload a full circle of at least {MIN_TURNTABLE_FRAMES} frames.</p>
+      <MediaList sortByFilename name="Turntable photos in clockwise order" values={product.frames || []} onChange={frames => patch({ frames })} />
+      <h3>Optional 3D model</h3>
       <Field name="3D model URL (.glb)"><input type="url" value={product.model || ''} onChange={event => patch({ model: event.target.value })} /></Field>
       <Upload accept=".glb,model/gltf-binary" onUploaded={urls => patch({ model: urls[0] })} />
-      <MediaList name="360° frames in clockwise order, one URL per line" values={product.frames || []} onChange={frames => patch({ frames })} />
       <ProductSpin key={product.model + (product.frames || []).join('|')} product={product} />
       <label><input type="checkbox" checked={published} onChange={event => setPublished(event.target.checked)} /> Show on storefront</label>
       <button disabled={busy} type="submit">{busy ? 'Saving…' : 'Save product'}</button>
