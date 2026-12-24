@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import './OrderAdmin.css';
 
 type Address = {
@@ -37,11 +37,9 @@ function Destination({ contact }: { contact: Address }) {
 }
 
 export default function OrderAdmin() {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selected, setSelected] = useState<Order | null>(null);
   const [next, setNext] = useState('');
-  const [key, setKey] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -50,15 +48,8 @@ export default function OrderAdmin() {
     setProblem('');
     try {
       const response = await fetch(api + 'orders' + (after ? '&after=' + encodeURIComponent(after) : ''));
-      if (response.status === 401) {
-        setSignedIn(false);
-        setOrders([]);
-        setSelected(null);
-        return;
-      }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      setSignedIn(true);
       setOrders(previous => after ? [...previous, ...result.orders] : result.orders);
       setNext(result.next || '');
     } catch (error) {
@@ -66,65 +57,14 @@ export default function OrderAdmin() {
     } finally { setBusy(false); }
   }, []);
 
-  useEffect(() => { document.title = 'Order Inbox | EOMC'; void load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
-  async function signIn(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setProblem('');
-    try {
-      const response = await fetch(api + 'login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-      setKey('');
-      await load();
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'Could not sign in.');
-    } finally { setBusy(false); }
-  }
-
-  async function signOut() {
-    setBusy(true);
-    setProblem('');
-    try {
-      const response = await fetch(api + 'logout', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-      });
-      if (!response.ok) throw new Error();
-      setSignedIn(false);
-      setSelected(null);
-      setOrders([]);
-      setNext('');
-    } catch {
-      setProblem('Could not sign out. Please try again.');
-    } finally { setBusy(false); }
-  }
-
-  return <main className="order-admin">
-    <header className="order-toolbar">
-      <div><a href="/">Eyes Open Mouths Closed</a><h1>Order inbox</h1></div>
-      <div className="order-actions">
-        <a href="/admin/catalog">Store editor</a>
-        <a href="/admin/360-converter">360° converter</a>
-        {signedIn && <>
-          <button type="button" onClick={() => void load()} disabled={busy}>Refresh</button>
-          <button type="button" onClick={signOut} disabled={busy}>Sign out</button>
-        </>}
-      </div>
-    </header>
+  return <section className="order-admin">
+    <div className="order-toolbar">
+      <p>Customer details, requested items and address labels.</p>
+      <button type="button" onClick={() => void load()} disabled={busy}>Refresh orders</button>
+    </div>
     {problem && <p role="alert" className="order-error">{problem}</p>}
-    {signedIn === null && (problem
-      ? <button type="button" onClick={() => void load()} disabled={busy}>Try again</button>
-      : <p role="status">Checking admin access…</p>)}
-    {signedIn === false && <form className="order-login" onSubmit={signIn}>
-      <label htmlFor="orders-key">Admin access code</label>
-      <input id="orders-key" type="password" autoComplete="current-password" required
-        value={key} maxLength={128} onChange={event => setKey(event.target.value)}/>
-      <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-    </form>}
-    {signedIn && <>
       {orders.length === 0 && <p role="status">{busy ? 'Loading orders…' : 'New checkout orders will appear here.'}</p>}
       {orders.length > 0 && <div className="order-grid">
         {orders.map(order => <article className="order-card" key={order.id}>
@@ -147,8 +87,7 @@ export default function OrderAdmin() {
         </article>)}
       </div>}
       {next && <button type="button" onClick={() => void load(next)} disabled={busy}>Load older orders</button>}
-    </>}
-    {signedIn && selected && <div className="order-label-panel" role="dialog" aria-label="Shipping address label">
+    {selected && <div className="order-label-panel" role="dialog" aria-label="Shipping address label">
       <div className="order-label-controls">
         <p>Use 4 × 6 inch paper. Purchase and apply carrier postage separately.</p>
         <div className="order-actions">
@@ -162,5 +101,5 @@ export default function OrderAdmin() {
         <footer>ADDRESS LABEL · POSTAGE REQUIRED</footer>
       </section>
     </div>}
-  </main>;
+  </section>;
 }

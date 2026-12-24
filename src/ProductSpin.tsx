@@ -26,7 +26,7 @@ export default function ProductSpin({ product, frontAndBack = false }: { product
   const drag = useRef<{ x: number; frame: number }>();
   const spinFrames = useMemo(() => (product.frames || []).map(imageUrl).filter(Boolean), [product.frames]);
   const photos = useMemo(() => product.i.map(imageUrl).filter(Boolean), [product.i]);
-  const model = product.model?.startsWith('https://') ? product.model : '';
+  const model = imageUrl(product.model);
   const hasSpin = spinFrames.length >= MIN_TURNTABLE_FRAMES;
   const useFrontAndBack = frontAndBack && !hasSpin && !model && photos.length === 2;
   const images = useFrontAndBack ? photos : spinFrames;
@@ -98,3 +98,4 @@ export default function ProductSpin({ product, frontAndBack = false }: { product
     </div>}
   </div>;
 }
+

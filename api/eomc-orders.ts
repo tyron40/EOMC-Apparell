@@ -1,37 +1,14 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { authorized, cookie, equal, sign, sessionSeconds } from '../server/adminSession.js';
+import { readContent, liveCatalog } from '../server/storeContent.js';
 import { get, list, put } from '@vercel/blob';
 import { products } from '../src/wixReplicaData.js';
 
-const cookieName = '__Secure-eomc-orders';
-const endpoint = '/api/eomc-orders';
-const sessionSeconds = 8 * 60 * 60;
 const orderPrefix = 'orders/';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const clean = (value: unknown, length = 170) =>
   typeof value === 'string' && value.length <= length && !/[\x00-\x1f\x7f]/.test(value)
     ? value.trim() : '';
-
-function equal(left: string, right: string) {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function sign(expiration: string, secret: string) {
-  return createHmac('sha256', secret).update('orders:' + expiration).digest('base64url');
-}
-
-function authorized(request: Request, secret: string) {
-  const cookie = request.headers.get('cookie')?.split(';').map(part => part.trim())
-    .find(part => part.startsWith(cookieName + '='));
-  const [expiration, signature] = (cookie?.slice(cookieName.length + 1) || '').split('.');
-  return Boolean(signature && /^\d+$/.test(expiration) && Number(expiration) > Date.now() &&
-    equal(signature, sign(expiration, secret)));
-}
-
-function cookie(value: string, age: number) {
-  return cookieName + '=' + value + '; Path=' + endpoint + '; HttpOnly; Secure; SameSite=Strict; Max-Age=' + age;
-}
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
   return Response.json(data, {
@@ -55,11 +32,11 @@ function parseContact(input: Record<string, unknown> = {}) {
   return contact;
 }
 
-function parseCart(cart: unknown) {
+function parseCart(cart: unknown, catalog: typeof products) {
   if (!Array.isArray(cart) || !cart.length || cart.length > 40) return null;
   const lines = [];
   for (const item of cart) {
-    const product = products.find(entry => entry.s === item?.slug);
+    const product = catalog.find(entry => entry.s === item?.slug);
     if (!product || product.a === 'OUT_OF_STOCK' || !Number.isInteger(item.qty) || item.qty < 1 || item.qty > 99) return null;
     const choices = clean(item.choices, 350);
     let remaining = choices;
@@ -83,12 +60,20 @@ function orderNumber(id: string) {
 async function createOrder(body: Record<string, unknown>) {
   const id = clean(body.requestId, 36);
   const contact = parseContact(body.contact && typeof body.contact === 'object' ? body.contact as Record<string, unknown> : {});
-  const items = parseCart(body.cart);
-  if (!uuid.test(id) || !contact || !items) {
-    return json({ error: 'Check the shipping address and cart. An item may have sold out.' }, 400);
+  if (!uuid.test(id) || !contact || !Array.isArray(body.cart) || body.website) {
+    return json({ error: 'Check the shipping address and cart.' }, 400);
   }
-  if (body.website) return json({ error: 'Unable to submit this request.' }, 400);
   const path = orderPrefix + id + '.json';
+  const requested = body.cart.map(item => ({ slug: item?.slug, qty: item?.qty, choices: clean(item?.choices, 350) }));
+  const priorReceipt = async () => {
+    const existing = await readBlob(path);
+    if (!existing || JSON.stringify(existing.contact) !== JSON.stringify(contact)) return null;
+    const ordered = existing.items.map((line: { slug: string; qty: number; choices: string }) =>
+      ({ slug: line.slug, qty: line.qty, choices: line.choices }));
+    return JSON.stringify(ordered) === JSON.stringify(requested) ? json({ number: existing.number }, 201) : null;
+  };
+  const items = parseCart(body.cart, liveCatalog((await readContent()).data));
+  if (!items) return await priorReceipt() || json({ error: 'Check the cart. A product or option may have changed.' }, 400);
   const record = { id, number: orderNumber(id), createdAt: new Date().toISOString(), contact, items,
     subtotalCents: items.reduce((sum, line) => sum + line.qty * line.unitCents, 0), payment: 'pending' };
   try {
@@ -96,9 +81,9 @@ async function createOrder(body: Record<string, unknown>) {
       access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false,
     });
   } catch (error) {
-    const existing = await readBlob(path);
-    if (!existing || JSON.stringify(existing.contact) !== JSON.stringify(contact) ||
-        JSON.stringify(existing.items) !== JSON.stringify(items)) throw error;
+    const receipt = await priorReceipt();
+    if (receipt) return receipt;
+    throw error;
   }
   return json({ number: record.number }, 201);
 }
@@ -124,10 +109,11 @@ export default {
     const secret = process.env.EOMC_ORDERS_SESSION_SECRET;
     const digest = process.env.EOMC_ORDERS_ADMIN_DIGEST;
     const action = url.searchParams.get('action');
-    if (request.method === 'GET' && action === 'orders' && (!secret || !authorized(request, secret))) {
+    if (request.method === 'GET' && ['orders', 'session'].includes(action || '') && (!secret || !authorized(request, secret))) {
       return json({ error: 'Sign in to view orders.' }, 401);
     }
     try {
+      if (request.method === 'GET' && action === 'session') return json({ signedIn: true });
       if (request.method === 'GET' && action === 'orders') return await getOrders(url.searchParams.get('after'));
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST' });
       if (request.headers.get('origin') !== url.origin ||
