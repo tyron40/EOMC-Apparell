@@ -100,7 +100,7 @@ async function getOrders(after: string | null) {
   const index = after ? entries.findIndex(blob => blob.pathname === after) + 1 : 0;
   const page = entries.slice(index, index + 20);
   const records = await Promise.all(page.map(blob => readBlob(blob.pathname)));
-  return json({ orders: records.filter(Boolean), next: index + page.length < entries.length ? page.at(-1)?.pathname : null });
+  return json({ orders: records.filter(Boolean), next: index + page.length < entries.length ? page[page.length - 1]?.pathname : null });
 }
 
 export default {

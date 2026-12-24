@@ -20,7 +20,7 @@ export async function readContent(): Promise<{ data: StoreContent; etag?: string
 export function liveCatalog(data: StoreContent) {
   const seen = new Set(original.map(product => product.s));
   return [
-    ...original.map(product => data.products[product.s] || product),
+    ...original.map<StoreProduct>(product => data.products[product.s] || product),
     ...Object.values(data.products).filter(product => !seen.has(product.s)),
   ].filter(product => product.published !== false);
 }

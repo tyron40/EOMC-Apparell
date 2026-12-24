@@ -64,7 +64,7 @@ async function serveMedia(key: string) {
 
 async function upload(request: Request) {
   const type = request.headers.get('content-type') as keyof typeof mediaTypes;
-  const extension = Object.hasOwn(mediaTypes, type) ? mediaTypes[type] : undefined;
+  const extension = Object.prototype.hasOwnProperty.call(mediaTypes, type) ? mediaTypes[type] : undefined;
   if (!extension) return reply({ error: 'Choose JPG, PNG, WebP, AVIF, MP4 or GLB.' }, 415);
   const bytes = await request.arrayBuffer();
   if (!bytes.byteLength || bytes.byteLength > 4 * 1024 * 1024) return reply({ error: 'Choose a file up to 4 MB, or paste an HTTPS link.' }, 413);
@@ -91,7 +91,7 @@ export default {
       if (request.method === 'GET' && action === 'manage') {
         const { data } = await readContent();
         return reply({ products: [
-          ...originals.map(product => Object.hasOwn(data.products, product.s) ? data.products[product.s] : product),
+          ...originals.map(product => Object.prototype.hasOwnProperty.call(data.products, product.s) ? data.products[product.s] : product),
           ...Object.values(data.products).filter(product => !originals.some(original => original.s === product.s)),
         ], pages: data.pages });
       }
@@ -113,7 +113,7 @@ export default {
         const { id, s, n, p, a, d, i, o, model, frames, published } = input.value;
         next.products[s] = { id, s, n, p, a, d, i, o, model, frames, published };
       } else if (action === 'spin' && typeof input.slug === 'string' && slugPattern.test(input.slug)) {
-        const product: StoreProduct | undefined = Object.hasOwn(data.products, input.slug) ? data.products[input.slug] : originals.find(product => product.s === input.slug);
+        const product: StoreProduct | undefined = Object.prototype.hasOwnProperty.call(data.products, input.slug) ? data.products[input.slug] : originals.find(product => product.s === input.slug);
         if (!product) return reply({ error: 'Product not found.' }, 404);
         const update = { ...product, published: product.published !== false, frames: input.frames };
         if (!validProduct(update)) return reply({ error: 'Choose a valid set of turntable frames.' }, 400);
@@ -121,7 +121,7 @@ export default {
       } else if (action === 'page' && typeof input.path === 'string' && (corePaths.has(input.path) ||
         /^\/pages\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.path)) && validPage(input.value)) {
         const { title, text, image, nav, products, sections, media } = input.value;
-        if (input.create && Object.hasOwn(data.pages, input.path)) return reply({ error: 'That page already exists.' }, 409);
+        if (input.create && Object.prototype.hasOwnProperty.call(data.pages, input.path)) return reply({ error: 'That page already exists.' }, 409);
         next.pages[input.path] = { title, text, image, nav, products, sections, media };
       } else {
         return reply({ error: 'Check the content, image links and required fields.' }, 400);
