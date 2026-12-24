@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { supabase, supabaseConfigured } from './lib/supabase';
 import { blankContact, imageUrl, type Contact, type PageContent, type StoreProduct } from './storefrontContent';
 import { collections } from './wixReplicaData';
 import { homepageDefaults } from './WixReplica';
 import ProductSpin, { MIN_TURNTABLE_FRAMES } from './ProductSpin';
+import SpinConverter from './SpinConverter';
 import './StoreAdmin.css';
 
 type CatalogRow = { slug: string; data: StoreProduct; published: boolean };
@@ -89,6 +90,42 @@ function ProductEditor({ rows, reload }: { rows: CatalogRow[]; reload: () => Pro
   const [options, setOptions] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const uploadedFrames = useRef(new WeakMap<Blob, string>());
+  const publishSpin = async (frames: Blob[], progress: (message: string) => void) => {
+    if (!selected) throw new Error('Save the product before syncing a spin.');
+    const slug = selected;
+    setBusy(true);
+    try {
+      const current = await supabase.from('eomc_catalog').select('data,updated_at').eq('slug', slug).single();
+      if (current.error) throw new Error(current.error.message);
+      const urls: string[] = [];
+      const bucket = supabase.storage.from('eomc-media');
+      for (const [index, frame] of frames.entries()) {
+        progress('Uploading frame ' + (index + 1) + ' of ' + frames.length + '…');
+        const cached = uploadedFrames.current.get(frame);
+        if (cached) {
+          urls.push(cached);
+          continue;
+        }
+        const path = 'turntable/' + slug + '/' + crypto.randomUUID() + '.jpg';
+        const { error } = await bucket.upload(path, frame, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        if (error) throw new Error(error.message);
+        const url = bucket.getPublicUrl(path).data.publicUrl;
+        uploadedFrames.current.set(frame, url);
+        urls.push(url);
+      }
+      progress('Syncing the spin to the product…');
+      const data = { ...current.data.data, frames: urls };
+      const result = await supabase.from('eomc_catalog').update({ data, updated_at: new Date().toISOString() })
+        .eq('slug', slug).eq('updated_at', current.data.updated_at).select('slug').maybeSingle();
+      if (result.error) throw new Error(result.error.message);
+      if (!result.data) throw new Error('The product changed during upload. Sync again to apply the spin to its latest version.');
+      setProduct(previous => previous.s === slug ? { ...previous, frames: urls } : previous);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
   const edit = (row?: CatalogRow) => {
     setSelected(row?.slug || null); setProduct(row?.data || newProduct()); setPublished(row?.published ?? true);
     setOptions(row?.data.o.map(option => option.n + ': ' + option.c.join(', ')).join('\n') || ''); setMessage('');
@@ -126,10 +163,10 @@ function ProductEditor({ rows, reload }: { rows: CatalogRow[]; reload: () => Pro
     setBusy(false);
   };
   return <div className="e-admin-split">
-    <aside><button type="button" onClick={() => edit()}>New product</button>
+    <aside><button type="button" disabled={busy} onClick={() => edit()}>New product</button>
       <Field name="Search products"><input value={query} onChange={event => setQuery(event.target.value)} /></Field>
       <div className="e-admin-list">{rows.filter(row => row.data.n.toLowerCase().includes(query.toLowerCase())).map(row =>
-        <button type="button" key={row.slug} aria-pressed={selected === row.slug} onClick={() => edit(row)}>
+        <button type="button" key={row.slug} aria-pressed={selected === row.slug} disabled={busy} onClick={() => edit(row)}>
           {row.data.n}{row.published ? '' : ' (hidden)'}
         </button>)}</div>
     </aside>
@@ -149,7 +186,10 @@ function ProductEditor({ rows, reload }: { rows: CatalogRow[]; reload: () => Pro
       <h3>Physical turntable / ghost mannequin</h3>
       <p>Mount the garment on a ghost mannequin centered on a turntable. Lock the camera and lighting, then shoot 24 evenly spaced photos at 15° intervals, starting from the front. Keep the garment centered and omit the duplicate 360° frame.</p>
       <p>Mask the mannequin consistently before upload. Name the frames 01, 02, 03 and so on in clockwise order. The uploader sorts each batch by filename. Upload a full circle of at least {MIN_TURNTABLE_FRAMES} frames.</p>
-      <MediaList sortByFilename name="Turntable photos in clockwise order" values={product.frames || []} onChange={frames => patch({ frames })} />
+      <SpinConverter key={selected || 'new'} publish={selected ? publishSpin : undefined} productName={rows.find(row => row.slug === selected)?.data.n} published={rows.find(row => row.slug === selected)?.published} />
+      <details><summary>Enter existing frame URLs</summary>
+        <MediaList sortByFilename name="Turntable photos in clockwise order" values={product.frames || []} onChange={frames => patch({ frames })} />
+      </details>
       <h3>Optional 3D model</h3>
       <Field name="3D model URL (.glb)"><input type="url" value={product.model || ''} onChange={event => patch({ model: event.target.value })} /></Field>
       <Upload accept=".glb,model/gltf-binary" onUploaded={urls => patch({ model: urls[0] })} />
@@ -338,6 +378,14 @@ function OrdersEditor({ orders, rows, sender, reload }: { orders: Order[]; rows:
     <OrderEditor key={existing?.id || 'new'} existing={existing} rows={rows} sender={sender} reload={reload} onSaved={order => setSelected(order.id)} />
   </div>;
 }
+export function LocalSpinConverter() {
+  return <div className="e-admin"><header><a href="/admin">Store admin</a><span>360° converter</span></header>
+    <main><div className="e-admin-card"><h1>Prepare a product spin</h1>
+      <p>Convert and preview your own capture here. Files stay on your device. Sign in to store admin and select a product when you’re ready to sync.</p>
+      <SpinConverter />
+    </div></main>
+  </div>;
+}
 export default function StoreAdmin() {
   const [tab, setTab] = useState<'products' | 'pages' | 'orders'>('products');
   const [email, setEmail] = useState('');
@@ -390,6 +438,7 @@ export default function StoreAdmin() {
     </header>
     {!allowed ? <main className="e-admin-signin"><form className="e-admin-card" onSubmit={signIn}>
       <h1>Admin sign in</h1>
+      <a href="/admin/360-converter">Open local 360° converter</a>
       <Field name="Email"><input required type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} /></Field>
       <Field name="Password"><input required type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></Field>
       <button disabled={busy || !supabaseConfigured}>{busy ? 'Checking…' : 'Sign in'}</button>

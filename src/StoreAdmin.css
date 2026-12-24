@@ -37,3 +37,5 @@
 }
 
 .e-spin-panel{margin-top:.75rem;border:1px solid #ddd;padding:.75rem;background:#fafafa}.e-spin-instruction{margin:0 0 .6rem;font-size:.875rem}.e-spin-controls{display:flex;align-items:center;gap:.75rem}.e-spin-controls label{flex:1;min-width:0}.e-spin-controls button{min-width:44px;min-height:44px;border:1px solid #333!important;border-radius:.25rem;font-size:1.25rem!important}.e-spin-stage{overflow:hidden}
+
+.e-spin-converter{background:#fafaf8;border:1px solid #dddcd6;border-radius:.6rem;padding:1rem;display:grid;gap:.75rem}.e-spin-converter h3,.e-spin-converter p,.e-spin-converter .e-admin-actions{margin:0}.e-spin-source{width:100%;max-height:350px;background:#eee}.e-spin-converter-preview{background:#fff;border:1px solid #ddd}.e-admin-card a[href="/admin/360-converter"]{text-decoration:underline}
