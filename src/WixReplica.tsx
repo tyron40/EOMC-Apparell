@@ -1,6 +1,6 @@
-import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {BrowserRouter, Routes, Route, Link, useLocation, useParams, useNavigate} from 'react-router-dom';
-import {UserCircle, ArrowLeft, ArrowRight, X, Minus, Plus, ChevronDown, Instagram, Facebook, MessageCircle, ChevronLeft, ChevronRight} from 'lucide-react';
+import {ArrowLeft, ArrowRight, X, Minus, Plus, ChevronDown, Instagram, Facebook, MessageCircle, ChevronLeft, ChevronRight, Menu, Home as HomeIcon, LayoutGrid, Shirt, Layers, ShoppingBag, UserRound, FileText, LogIn, LogOut} from 'lucide-react';
 import { collections } from './wixReplicaData';
 import { StorefrontProvider, useStorefront, usePage, PageIntro, imageUrl, type StoreProduct, type Contact, blankContact } from './storefrontContent';
 import ProductSpin from './ProductSpin';
@@ -151,7 +151,135 @@ function useReveal() {
   }, []);
 }
 
-function Header({count,open}:{count:number;open:()=>void}){const [menu,setMenu]=useState(false);const {pathname}=useLocation();const {user,signOut}=useMember();const {pages}=useStorefront();const home=usePage('/');const customLinks=Object.entries(pages).filter(([path,page])=>path.startsWith('/pages/')&&page.nav).map(([path,page])=>[page.title||path.split('/').pop()||'Page',path]);const navigate=useNavigate();useEffect(()=>setMenu(false),[pathname]);useEffect(()=>{if(!menu)return;const close=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.e-menu-root'))setMenu(false)};const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenu(false)};document.addEventListener('click',close);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('click',close);document.removeEventListener('keydown',escape)}},[menu]);const initial=(user?.user_metadata?.display_name||user?.email||'M').charAt(0).toUpperCase();return <header className="e-header"><Link to="/" className="e-brand"><img src={media(home.media?.['Brand logo']?.[0])||logo} alt="Eyes Open Mouths Closed logo"/><span>{home.sections?.['Brand name']||<>EYES OPEN<br/>MOUTHS CLOSED</>}</span></Link><nav className="e-desktop-nav" aria-label="Main navigation">{[['Home','/'],['Shirts','/blank'],['Shorts','/blank-2']].map(([n,url])=><Link key={url} to={url} className={pathname===url?'active':''}>{home.sections?.['Menu label · '+n]||n}</Link>)}</nav><div className="e-header-icons"><button aria-label={'Cart with '+count+' items'} onClick={open} className="e-cart-icon"><svg viewBox="0 0 32 39" width="32" height="39" aria-hidden="true"><path d="M7 13h18l4 24H3z" fill="#0647bd"/><path d="M11 15V8a5 5 0 0 1 10 0v7" stroke="#0647bd" fill="none" strokeWidth="1.2"/></svg><small>{count}</small></button><div className="e-menu-root"><button className="e-member-toggle" onClick={()=>setMenu(!menu)} aria-label="Open site menu" aria-expanded={menu}>{user?<span className="e-member-avatar">{initial}</span>:<UserCircle size={34} fill="#0762b0" color="white"/>}<span className="e-login-label">{user?'':'Log In'}</span><ChevronDown className={menu?'e-menu-chevron open':'e-menu-chevron'} size={23}/></button>{menu&&<div className="e-full-menu" aria-label="All pages">{[...storeLinks.map(([name,path])=>[home.sections?.['Menu label · '+name]||name,path]),...customLinks].map(([name,url])=><Link to={url} key={url} onClick={()=>setMenu(false)} className={pathname===url?'active':''}>{name}</Link>)}{memberLinks.map(([name,url],i)=><Link to={url} key={url} onClick={()=>setMenu(false)} className={(pathname===url?'active ':'')+(i?'e-menu-sub':'')}>{name}</Link>)}<div className="e-menu-rule"/>{user?<button onClick={async()=>{setMenu(false);await signOut();navigate('/')}}>Log Out</button>:<Link to="/login" onClick={()=>setMenu(false)}>Log In</Link>}</div>}</div></div></header>}
+function Header({ count, open }: { count: number; open: () => void }) {
+  const [menu, setMenu] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const menuRoot = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { user, signOut } = useMember();
+  const { pages } = useStorefront();
+  const home = usePage('/');
+  const path = pathname.replace(/\/$/, '') || '/';
+  const current = (url: string) => path === url ||
+    (url.startsWith('/account/my-') && path === url.slice('/account'.length)) ||
+    (url === '/category/all-products' && path === '/products');
+  const labels = new Map(storeLinks.map(([name, url]) => [url, home.sections?.['Menu label · ' + name] || name]));
+  const collectionsFor = (urls: string[]) => urls.map(url => [labels.get(url) || url, url]);
+  const customLinks = Object.entries(pages)
+    .filter(([url, page]) => url.startsWith('/pages/') && page.nav)
+    .map(([url, page]) => [page.title || url.split('/').pop() || 'Page', url]);
+  const sections = [
+    { key: 'clothing', name: 'Clothing', Icon: Shirt, links: collectionsFor(['/blank', '/blank-2', '/blank-4-1', '/blank-4-2-3', '/blank-4']) },
+    { key: 'sets', name: 'Matching sets', Icon: Layers, links: collectionsFor(['/blank-4-2', '/blank-4-2-1', '/blank-4-2-2', '/blank-4-2-1-2']) },
+    { key: 'bags', name: labels.get('/blank-4-2-3-1') || 'Bag Collection', Icon: ShoppingBag, href: '/blank-4-2-3-1' },
+    ...(customLinks.length ? [{ key: 'pages', name: 'More pages', Icon: FileText, links: customLinks }] : []),
+    { key: 'account', name: 'Account', Icon: UserRound, links: memberLinks },
+  ];
+  function dismissMenu(restoreFocus = false) {
+    setMenu(false);
+    if (restoreFocus) menuButton.current?.focus();
+  }
+
+  useEffect(() => { setMenu(false); }, [pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const handleOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !menuRoot.current?.contains(event.target)) setMenu(false);
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenu(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [menu]);
+
+  return <header className="e-header">
+    <Link to="/" className="e-brand">
+      <img src={media(home.media?.['Brand logo']?.[0]) || logo} alt="Eyes Open Mouths Closed logo"/>
+      <span>{home.sections?.['Brand name'] || <>EYES OPEN<br/>MOUTHS CLOSED</>}</span>
+    </Link>
+    <nav className="e-desktop-nav" aria-label="Main navigation">
+      {['/', '/blank', '/blank-2'].map(url =>
+        <Link key={url} to={url} className={current(url) ? 'active' : ''}>{labels.get(url)}</Link>)}
+    </nav>
+    <div className="e-header-icons">
+      <button type="button" aria-label={'Cart with ' + count + ' items'} onClick={() => { dismissMenu(); open(); }} className="e-cart-icon">
+        <svg viewBox="0 0 32 39" width="32" height="39" aria-hidden="true">
+          <path d="M7 13h18l4 24H3z" fill="#0647bd"/>
+          <path d="M11 15V8a5 5 0 0 1 10 0v7" stroke="#0647bd" fill="none" strokeWidth="1.2"/>
+        </svg>
+        <small>{count}</small>
+      </button>
+      <div className="e-menu-root" ref={menuRoot}>
+        <button type="button" ref={menuButton} className="e-menu-trigger"
+          aria-label={menu ? 'Close site menu' : 'Open site menu'}
+          aria-expanded={menu} aria-controls={menu ? menuId : undefined}
+          onClick={() => {
+            if (menu) { dismissMenu(); return; }
+            setExpanded(sections.find(section => section.links?.some(([, url]) => current(url)))?.key || null);
+            setMenu(true);
+          }}>
+          {menu ? <X size={20} aria-hidden="true"/> : <Menu size={20} aria-hidden="true"/>}
+          <span>Menu</span>
+        </button>
+        {menu && <div className="e-full-menu" id={menuId} role="navigation" aria-label="All pages">
+          <div className="e-menu-shortcuts">
+            <Link to="/" aria-current={current('/') ? 'page' : undefined} onClick={() => dismissMenu()}>
+              <HomeIcon size={19} aria-hidden="true"/>{labels.get('/')}
+            </Link>
+            <Link to="/category/all-products" aria-current={current('/category/all-products') ? 'page' : undefined} onClick={() => dismissMenu()}>
+              <LayoutGrid size={19} aria-hidden="true"/>All Products
+            </Link>
+          </div>
+          <div className="e-menu-sections">
+            {sections.map(({ key, name, Icon, links, href }) => {
+              if (href) return <Link key={key} className="e-menu-heading e-menu-bags" to={href}
+                aria-current={current(href) ? 'page' : undefined} onClick={() => dismissMenu()}>
+                <Icon size={19} aria-hidden="true"/><span>{name}</span>
+              </Link>;
+              if (!links) return null;
+              const panelId = menuId + '-' + key;
+              const isExpanded = expanded === key;
+              const active = links.some(([, url]) => current(url));
+              return <div className="e-menu-section" key={key}>
+                <button type="button" className="e-menu-heading" aria-expanded={isExpanded}
+                  aria-controls={panelId} data-active={active || undefined}
+                  onClick={() => setExpanded(isExpanded ? null : key)}>
+                  <Icon size={19} aria-hidden="true"/><span>{name}</span>
+                  <ChevronDown size={17} className="e-menu-arrow" aria-hidden="true"/>
+                </button>
+                <ul className="e-menu-sublinks" id={panelId} hidden={!isExpanded}>
+                  {links.map(([label, url]) => <li key={url}>
+                    <Link to={url} aria-current={current(url) ? 'page' : undefined} onClick={() => dismissMenu()}>{label}</Link>
+                  </li>)}
+                </ul>
+              </div>;
+            })}
+          </div>
+          <div className="e-menu-footer">
+            {user ? <button type="button" onClick={async () => {
+              dismissMenu();
+              await signOut();
+              navigate('/');
+            }}><LogOut size={18} aria-hidden="true"/>Log Out</button> :
+              <Link to="/login" onClick={() => dismissMenu()} aria-current={current('/login') ? 'page' : undefined}>
+                <LogIn size={18} aria-hidden="true"/>Log In
+              </Link>}
+          </div>
+        </div>}
+      </div>
+    </div>
+  </header>;
+}
 function Hero() {
   const { media: images } = usePage('/');
   const slides = (images?.['Hero slideshow'] || heroImages).map(media).filter(Boolean);
