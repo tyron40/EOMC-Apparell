@@ -16,3 +16,17 @@ button.visual-chip:hover { background: #bff2b3; }
 
 .visual-form.e-admin { min-height: 0; background: transparent; }
 .visual-form button[type="submit"] { position: sticky; bottom: 0; justify-self: stretch; }
+
+/* Keep edit controls separate from storefront navigation and product titles. */
+.eomc-replica button.visual-chip {
+  padding: 7px 10px;
+  border: 1px solid #81b989;
+  background: #effced;
+  color: #153a26;
+  font: 720 13px/1.2 system-ui, sans-serif;
+}
+.eomc-replica button.visual-chip:hover { background: #bff2b3; }
+.visual-site :is(.e-hero,.e-video) > .visual-chip { transform: none; }
+.visual-card > .visual-chip { max-width: calc(100% - 22px); }
+.visual-card > .visual-chip svg { flex-shrink: 0; }
+.visual-card > .visual-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
