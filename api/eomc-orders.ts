@@ -3,6 +3,8 @@ import { authorized, cookie, equal, sign, sessionSeconds } from '../server/admin
 import { readContent, liveCatalog } from '../server/storeContent.js';
 import { get, list, put } from '@vercel/blob';
 import { products } from '../src/wixReplicaData.js';
+import { carriers, initialFulfillment, isFulfillmentStatus, isSizeOption, openStatuses } from '../src/orderFulfillment.js';
+import { canSendTracking, FulfillmentConflict, readFulfillmentIndex, sendTracking, TrackingEmailUnavailable, updateFulfillment } from '../server/orderFulfillment.js';
 
 const orderPrefix = 'orders/';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -40,15 +42,17 @@ function parseCart(cart: unknown, catalog: typeof products) {
     if (!product || product.a === 'OUT_OF_STOCK' || !Number.isInteger(item.qty) || item.qty < 1 || item.qty > 99) return null;
     const choices = clean(item.choices, 350);
     let remaining = choices;
+    const sizes: string[] = [];
     for (const [index, option] of product.o.entries()) {
       const delimiter = index === product.o.length - 1 ? '' : ', ';
       const labels = (option.c.length ? option.c : ['']).map(value => option.n + ': ' + value + delimiter);
       const match = labels.find(label => delimiter ? remaining.startsWith(label) : remaining === label);
       if (!match) return null;
+      if (isSizeOption(option.n)) sizes.push(match.slice(option.n.length + 2, delimiter ? -delimiter.length : undefined));
       remaining = remaining.slice(match.length);
     }
     if (remaining) return null;
-    lines.push({ slug: product.s, name: product.n, choices, qty: item.qty, unitCents: Math.round(Number(product.p) * 100) });
+    lines.push({ slug: product.s, name: product.n, choices, sizes, qty: item.qty, unitCents: Math.round(Number(product.p) * 100) });
   }
   return lines;
 }
@@ -88,7 +92,9 @@ async function createOrder(body: Record<string, unknown>) {
   return json({ number: record.number }, 201);
 }
 
-async function getOrders(after: string | null) {
+async function getOrders(after: string | null, filter: string | null) {
+  if (filter && filter !== 'open' && filter !== 'all' && !isFulfillmentStatus(filter)) return json({ error: 'Invalid status filter.' }, 400);
+  const { entries: fulfillment } = await readFulfillmentIndex();
   const entries = [];
   let cursor: string | undefined;
   do {
@@ -96,11 +102,77 @@ async function getOrders(after: string | null) {
     entries.push(...page.blobs);
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
+  const counts = { todo: 0, processing: 0, packed: 0, shipped: 0, delivered: 0, cancelled: 0 };
   entries.sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime() || b.pathname.localeCompare(a.pathname));
-  const index = after ? entries.findIndex(blob => blob.pathname === after) + 1 : 0;
-  const page = entries.slice(index, index + 20);
+  const afterIndex = after ? entries.findIndex(blob => blob.pathname === after) : -1;
+  const matching = entries.filter((blob, index) => {
+    const id = blob.pathname.slice(orderPrefix.length, -'.json'.length);
+    if (!uuid.test(id)) return false;
+    const status = (fulfillment[id] || initialFulfillment).status;
+    counts[status]++;
+    if (index <= afterIndex) return false;
+    if (!filter || filter === 'all') return true;
+    return filter === 'open' ? openStatuses.includes(status) : status === filter;
+  });
+  const page = matching.slice(0, 20);
   const records = await Promise.all(page.map(blob => readBlob(blob.pathname)));
-  return json({ orders: records.filter(Boolean), next: index + page.length < entries.length ? page[page.length - 1]?.pathname : null });
+  return json({
+    orders: records.flatMap(order => order ? [{ ...order, fulfillment: fulfillment[order.id] || initialFulfillment }] : []),
+    counts, openCount: openStatuses.reduce((total, status) => total + counts[status], 0),
+    emailEnabled: canSendTracking(),
+    next: page.length < matching.length ? page[page.length - 1]?.pathname : null,
+  });
+}
+
+function validatedTrackingUrl(input: unknown) {
+  if (input === '' || input == null) return '';
+  try {
+    const url = new URL(clean(input, 500));
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+  } catch { /* Invalid URL. */ }
+  return null;
+}
+
+async function manageOrder(action: string, body: Record<string, unknown>) {
+  const id = clean(body.id, 36);
+  const version = body.version;
+  if (!uuid.test(id) || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
+    return json({ error: 'Invalid order update. Refresh and try again.' }, 400);
+  }
+  const order = await readBlob(orderPrefix + id + '.json');
+  if (!order) return json({ error: 'Order not found.' }, 404);
+  if (action === 'fulfillment') {
+    const status = body.status;
+    const carrier = clean(body.carrier, 24);
+    const trackingNumber = clean(body.trackingNumber, 100);
+    const trackingUrl = validatedTrackingUrl(body.trackingUrl);
+    if (!isFulfillmentStatus(status) || trackingUrl === null ||
+        (carrier && !carriers.some(value => value === carrier)) ||
+        (body.trackingNumber && !trackingNumber) || (trackingNumber && !carrier)) {
+      return json({ error: 'Choose a valid status and carrier. Use an HTTPS tracking link if you include one.' }, 400);
+    }
+    const fulfillment = await updateFulfillment(id, version, previous => {
+      const unchanged = previous.carrier === carrier && previous.trackingNumber === trackingNumber && previous.trackingUrl === trackingUrl;
+      return { ...previous, status, carrier, trackingNumber, trackingUrl, emailedAt: unchanged ? previous.emailedAt : undefined };
+    });
+    return json({ fulfillment });
+  }
+
+  const { entries } = await readFulfillmentIndex();
+  const entry = entries[id] || initialFulfillment;
+  if (entry.version !== version) throw new FulfillmentConflict('The order was updated elsewhere. Refresh and try again.');
+  if (!entry.trackingNumber || !entry.carrier) return json({ error: 'Save a carrier and tracking number first.' }, 400);
+  if (entry.emailedAt) return json({ fulfillment: entry });
+  await sendTracking(id, order, entry);
+  try {
+    const fulfillment = await updateFulfillment(id, version, previous => ({ ...previous, emailedAt: new Date().toISOString() }));
+    return json({ fulfillment });
+  } catch (error) {
+    if (error instanceof FulfillmentConflict) {
+      return json({ error: 'Tracking was submitted for email, but this order changed during sending. Refresh the order.' }, 409);
+    }
+    return json({ error: 'Tracking was submitted for email, but the send status could not be saved.' }, 503);
+  }
 }
 
 export default {
@@ -114,7 +186,7 @@ export default {
     }
     try {
       if (request.method === 'GET' && action === 'session') return json({ signedIn: true });
-      if (request.method === 'GET' && action === 'orders') return await getOrders(url.searchParams.get('after'));
+      if (request.method === 'GET' && action === 'orders') return await getOrders(url.searchParams.get('after'), url.searchParams.get('status'));
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST' });
       if (request.headers.get('origin') !== url.origin ||
           !request.headers.get('content-type')?.startsWith('application/json')) {
@@ -135,9 +207,15 @@ export default {
         const expires = String(Date.now() + sessionSeconds * 1000);
         return json({}, 200, { 'Set-Cookie': cookie(expires + '.' + sign(expires, secret), sessionSeconds) });
       }
+      if (action === 'fulfillment' || action === 'send-tracking') {
+        if (!secret || !authorized(request, secret)) return json({ error: 'Sign in to manage orders.' }, 401);
+        return await manageOrder(action, body);
+      }
       if (action === 'submit') return await createOrder(body);
       return json({ error: 'Unknown action.' }, 404);
     } catch (error) {
+      if (error instanceof FulfillmentConflict) return json({ error: error.message }, 409);
+      if (error instanceof TrackingEmailUnavailable) return json({ error: error.message }, 503);
       console.error('Order service operation failed', action, error instanceof Error ? error.name : 'UnknownError');
       return json({ error: 'The order service is temporarily unavailable. Please try again.' }, 503);
     }

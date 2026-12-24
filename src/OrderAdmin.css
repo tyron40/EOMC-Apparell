@@ -31,3 +31,31 @@
   .order-label-panel { position: static; display: block; padding: 0; background: white; overflow: visible; }
   .order-label { page: eomc-shipping-label; width: 4in; height: 5.96in; min-height: 0; max-width: none; break-inside: avoid; }
 }
+
+.order-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+.order-admin .order-filters button { display: inline-flex; align-items: center; gap: .45rem; padding: .43rem .58rem; border-color: #dce4e3; }
+.order-admin .order-filters button[aria-pressed="false"] { color: #203329; background: white; border-color: #dce4e3; }
+.order-admin .order-filters button[aria-pressed="true"] { color: #203329; background: #dcf6d7; border-color: #9ec796; }
+.order-filters button span { background: #eef2f3; color: #203329; padding: 0 .35rem; border-radius: .7rem; font-size: .8em; }
+.order-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .7rem; justify-content: space-between; }
+.order-status { background: #f1f3f5; color: #27323b; border-radius: 1rem; font-size: .8rem; padding: .22rem .55rem; font-weight: 700; }
+.order-status[data-status="processing"], .order-status[data-status="packed"] { background: #fff2d8; color: #593c0d; }
+.order-status[data-status="shipped"], .order-status[data-status="delivered"] { background: #e1f6e4; color: #20492a; }
+.order-status[data-status="cancelled"] { background: #fbe8e8; color: #6c2222; }
+.order-fulfillment { border-top: 1px solid #dde3e4; margin-top: .85rem; padding-top: .6rem; }
+.order-fulfillment summary { font-weight: 700; cursor: pointer; }
+.order-form { display: grid; gap: .6rem; margin-top: .65rem; }
+.order-field { display: grid; gap: .2rem; }
+.order-form label { font-size: .9rem; font-weight: 600; }
+.order-form input, .order-form select { width: 100%; min-width: 0; background: white; color: #161616; border: 1px solid #8b999b; border-radius: .3rem; padding: .4rem .5rem; font: inherit; }
+.order-form button { justify-self: start; }
+.order-tracking { margin-top: .8rem; border-top: 1px solid #dde3e4; overflow-wrap: anywhere; }
+.order-email-draft { display: inline-flex; align-items: center; min-height: 40px; text-decoration: underline; }
+.order-notice { background: #e9f7e7; padding: .55rem .75rem; color: #20492a; }
+.order-label { flex: none; }
+.order-label-sizes ul { display: flex; flex-wrap: wrap; gap: .04in .16in; padding: 0; margin: 0; list-style: none; font-size: 10pt; }
+.order-label-sizes li { overflow-wrap: anywhere; }
+.order-label-extension .order-label-sizes ul { display: grid; gap: .06in; }
+@media print {
+  .order-label + .order-label { break-before: page; }
+}

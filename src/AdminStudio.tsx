@@ -1,3 +1,4 @@
+import { statusLabels, type FulfillmentStatus } from './orderFulfillment';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUpRight, Box, CircleDashed, FileText, LayoutDashboard, LogOut, Package, Pencil, Store } from 'lucide-react';
 import WixReplica from './WixReplica';
@@ -27,7 +28,8 @@ async function loginRequest(action: string, body: object) {
 }
 
 function Dashboard({ content }: { content: ContentPayload | null }) {
-  const [recent, setRecent] = useState<{ id: string; number: string; createdAt: string }[]>();
+  const [recent, setRecent] = useState<{ id: string; number: string; createdAt: string; fulfillment: { status: FulfillmentStatus } }[]>();
+  const [openOrders, setOpenOrders] = useState<number>();
   const [orderError, setOrderError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -35,6 +37,7 @@ function Dashboard({ content }: { content: ContentPayload | null }) {
       if (!response.ok) throw new Error();
       const data = await response.json();
       setRecent(data.orders.slice(0, 4));
+      setOpenOrders(data.openCount);
     }).catch(() => { if (!controller.signal.aborted) setOrderError(true); });
     return () => controller.abort();
   }, []);
@@ -50,13 +53,13 @@ function Dashboard({ content }: { content: ContentPayload | null }) {
     <div className="studio-totals">
       <a href="/admin/catalog"><Box/><strong>{published?.length ?? '…'}</strong><span>Published products</span><ArrowUpRight size={17}/></a>
       <a href="/admin/pages"><FileText/><strong>{pageCount}</strong><span>Editable pages</span><ArrowUpRight size={17}/></a>
-      <a href="/admin/orders"><Package/><strong>{recent?.length ? recent[0].number : '—'}</strong><span>Latest order request</span><ArrowUpRight size={17}/></a>
+      <a href="/admin/orders"><Package/><strong>{openOrders ?? '—'}</strong><span>Open orders</span><ArrowUpRight size={17}/></a>
     </div>
     <section className="studio-recent">
       <header><h2>Recent orders</h2><a href="/admin/orders">Open inbox <ArrowUpRight size={16}/></a></header>
       {orderError ? <p role="alert">Order requests could not be loaded.</p> : recent === undefined ? <p>Loading orders…</p> :
         recent.length ? <ul>{recent.map(order => <li key={order.id}>
-          <strong>#{order.number}</strong><time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString()}</time><span>Payment pending</span>
+          <strong>#{order.number}</strong><time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString()}</time><span>{statusLabels[order.fulfillment.status]}</span>
         </li>)}</ul> : <p>New checkout requests will appear here.</p>}
     </section>
   </div>;
