@@ -17,7 +17,7 @@ function loadModelViewer() {
 
 export const MIN_TURNTABLE_FRAMES = 12;
 
-export default function ProductSpin({ product }: { product: StoreProduct }) {
+export default function ProductSpin({ product, frontAndBack = false }: { product: StoreProduct; frontAndBack?: boolean }) {
   const [open, setOpen] = useState(false);
   const [frame, setFrame] = useState(0);
   const [ready, setReady] = useState(false);
@@ -28,9 +28,12 @@ export default function ProductSpin({ product }: { product: StoreProduct }) {
   const photos = useMemo(() => product.i.map(imageUrl).filter(Boolean), [product.i]);
   const model = product.model?.startsWith('https://') ? product.model : '';
   const hasSpin = spinFrames.length >= MIN_TURNTABLE_FRAMES;
-  const images = spinFrames;
+  const useFrontAndBack = frontAndBack && !hasSpin && !model && photos.length === 2;
+  const images = useFrontAndBack ? photos : spinFrames;
+  const hasPhotoViews = hasSpin || useFrontAndBack;
   const currentFrame = images.length ? frame % images.length : 0;
-  const title = hasSpin ? '360° view' : '3D viewer';
+  const title = hasSpin ? '360° view' : useFrontAndBack ? 'front & back' : '3D viewer';
+  const side = currentFrame === 0 ? 'Front' : 'Back';
   const useModel = Boolean(model && !hasSpin);
 
   useEffect(() => {
@@ -40,10 +43,10 @@ export default function ProductSpin({ product }: { product: StoreProduct }) {
     return () => { active = false; };
   }, [open, useModel]);
   useEffect(() => {
-    if (!open || !hasSpin) return;
+    if (!open || !hasPhotoViews) return;
     for (const url of images) new Image().src = url;
-  }, [open, hasSpin, images]);
-  if (!useModel && !hasSpin) return null;
+  }, [open, hasPhotoViews, images]);
+  if (!useModel && !hasPhotoViews) return null;
 
   function moveTo(next: number) {
     if (images.length) setFrame(((next % images.length) + images.length) % images.length);
@@ -63,9 +66,9 @@ export default function ProductSpin({ product }: { product: StoreProduct }) {
       })}
       {useModel && !ready && !error && <p role="status">Loading 3D viewer…</p>}
       {useModel && error && <p role="status">The 3D model is unavailable.</p>}
-      {hasSpin && <>
-        <p className="e-spin-instruction">Drag left or right to rotate the product.</p>
-        <div className="e-spin-stage" aria-label="360 degree product rotation"
+      {hasPhotoViews && <>
+        <p className="e-spin-instruction">{useFrontAndBack ? 'Swipe to switch between the front and back photos.' : 'Drag left or right to rotate the product.'}</p>
+        <div className="e-spin-stage" aria-label={useFrontAndBack ? "Front and back product photos" : "360 degree product rotation"}
           onPointerDown={event => {
             if (!event.isPrimary || event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -74,20 +77,23 @@ export default function ProductSpin({ product }: { product: StoreProduct }) {
           onPointerMove={event => {
             if (!drag.current || !event.isPrimary) return;
             const distance = event.clientX - drag.current.x;
-            moveTo(drag.current.frame - Math.round(distance / 13));
+            moveTo(drag.current.frame - Math.round(distance / (useFrontAndBack ? 60 : 13)));
           }}
           onPointerUp={() => { drag.current = undefined; }}
           onPointerCancel={() => { drag.current = undefined; }}
           onLostPointerCapture={() => { drag.current = undefined; }}>
-          <img draggable={false} src={images[currentFrame]} alt={product.n + ' angle ' + (currentFrame + 1)} />
+          <img draggable={false} src={images[currentFrame]} alt={product.n + (useFrontAndBack ? ' — ' + side : ' angle ' + (currentFrame + 1))} />
         </div>
-        <div className="e-spin-controls">
+        {useFrontAndBack ? <div className="e-spin-controls" aria-label="Select garment view">
+          <button type="button" aria-pressed={currentFrame === 0} onClick={() => moveTo(0)}>Front</button>
+          <button type="button" aria-pressed={currentFrame === 1} onClick={() => moveTo(1)}>Back</button>
+        </div> : <div className="e-spin-controls">
           <button type="button" aria-label="Previous view" onClick={() => moveTo(currentFrame - 1)}>←</button>
           <label>Rotate product <input type="range" min={0} max={images.length - 1} value={currentFrame}
             aria-valuetext={'View ' + (currentFrame + 1) + ' of ' + images.length}
             onChange={event => setFrame(Number(event.target.value))} /></label>
           <button type="button" aria-label="Next view" onClick={() => moveTo(currentFrame + 1)}>→</button>
-        </div>
+        </div>}
       </>}
     </div>}
   </div>;
