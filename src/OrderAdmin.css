@@ -5,7 +5,7 @@
 .order-admin p { margin: .65rem 0; }
 .order-admin a { color: #174ca1; overflow-wrap: anywhere; }
 .order-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid #ccc; padding-bottom: 1rem; margin-bottom: 1rem; }
-.order-actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+.order-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .order-admin button { background: #161616; color: #fff; padding: .6rem .85rem; border: 1px solid #161616; border-radius: .3rem; font-weight: 650; cursor: pointer; }
 .order-admin button:disabled { opacity: .55; cursor: wait; }
 .order-login { display: grid; gap: .65rem; width: min(100%, 26rem); }

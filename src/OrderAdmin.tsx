@@ -105,10 +105,14 @@ export default function OrderAdmin() {
   return <main className="order-admin">
     <header className="order-toolbar">
       <div><a href="/">Eyes Open Mouths Closed</a><h1>Order inbox</h1></div>
-      {signedIn && <div className="order-actions">
-        <button type="button" onClick={() => void load()} disabled={busy}>Refresh</button>
-        <button type="button" onClick={signOut} disabled={busy}>Sign out</button>
-      </div>}
+      <div className="order-actions">
+        <a href="/admin/catalog">Store editor</a>
+        <a href="/admin/360-converter">360° converter</a>
+        {signedIn && <>
+          <button type="button" onClick={() => void load()} disabled={busy}>Refresh</button>
+          <button type="button" onClick={signOut} disabled={busy}>Sign out</button>
+        </>}
+      </div>
     </header>
     {problem && <p role="alert" className="order-error">{problem}</p>}
     {signedIn === null && (problem

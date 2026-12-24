@@ -433,7 +433,7 @@ export default function StoreAdmin() {
     finally { setPassword(''); setBusy(false); }
   };
   return <div className="e-admin">
-    <header><a href="/">Eyes Open Mouths Closed</a><span>Store admin</span>
+    <header><a href="/">Eyes Open Mouths Closed</a><span>Store admin</span><a href="/admin/orders">Order inbox</a>
       {allowed && <button onClick={async () => { await supabase.auth.signOut(); setAllowed(false); setReady(false); setRows([]); setPages({}); setOrders([]); }}>Sign out</button>}
     </header>
     {!allowed ? <main className="e-admin-signin"><form className="e-admin-card" onSubmit={signIn}>
@@ -454,3 +454,4 @@ export default function StoreAdmin() {
       </main>}
   </div>;
 }
+
