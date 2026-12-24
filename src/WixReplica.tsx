@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {BrowserRouter, Routes, Route, Link, useLocation, useParams, useNavigate} from 'react-router-dom';
 import {UserCircle, ArrowLeft, ArrowRight, X, Minus, Plus, ChevronDown, Instagram, Facebook, MessageCircle, ChevronLeft, ChevronRight} from 'lucide-react';
 import { collections } from './wixReplicaData';
@@ -41,7 +41,9 @@ export const homepageDefaults = {
 const money=(n:number|string)=>'$'+Number(n).toFixed(2);
 type Item={slug:string;choices:string;qty:number};
 
-function FittedPhoto({ photo, alt, eager = false, size = 760 }: { photo?: string; alt: string; eager?: boolean; size?: number }) {
+function FittedPhoto({ photo, alt, eager = false, size = 760, onRatio }: {
+  photo?: string; alt: string; eager?: boolean; size?: number; onRatio?: (ratio: number) => void;
+}) {
   const original = media(photo);
   const extension = /^https:\/\/static\.wixstatic\.com\/media\/[\w~.-]+\.(jpe?g|png|webp)$/i.exec(original)?.[1];
   const resized = extension && size ? original + '/v1/fit/w_' + size + ',h_' + Math.round(size * 1.2) + ',q_85/product.' + extension : original;
@@ -50,20 +52,105 @@ function FittedPhoto({ photo, alt, eager = false, size = 760 }: { photo?: string
   const source = failedSize === resized ? original : resized;
   if (!source || failedOriginal === original) return <span className="e-photo-unavailable" role="img" aria-label={alt + ': photo unavailable'}>Photo unavailable</span>;
   return <img src={source} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async"
+    onLoad={onRatio ? ({ currentTarget: image }) => {
+      if (image.naturalHeight) onRatio(image.naturalWidth / image.naturalHeight);
+    } : undefined}
     onError={() => source === original ? setFailedOriginal(original) : setFailedSize(source)}/>;
 }
 
-function CatalogCard({ product, eager, editing }: { product: StoreProduct; eager: boolean; editing: boolean }) {
+type MediaEntry = { key: string; image?: string };
+type SetRatio = (ratio: number) => void;
+
+function MediaRows<T extends MediaEntry>({ items, className, columns, mobileColumns = 2, fallbackRatio = 0.8, render }: {
+  items: T[];
+  className: string;
+  columns: number;
+  mobileColumns?: number;
+  fallbackRatio?: number;
+  render: (item: T, onRatio: SetRatio, index: number) => ReactNode;
+}) {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const perRow = width <= 750 ? mobileColumns : width <= 960 ? Math.min(columns, 3) : columns;
+
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 750px)');
+    const medium = window.matchMedia('(max-width: 960px)');
+    const update = () => setWidth(window.innerWidth);
+    narrow.addEventListener('change', update);
+    medium.addEventListener('change', update);
+    return () => {
+      narrow.removeEventListener('change', update);
+      medium.removeEventListener('change', update);
+    };
+  }, []);
+
+  return <div className={'e-media-rows ' + className}>
+    {Array.from({ length: Math.ceil(items.length / perRow) }, (_, row) => {
+      const start = row * perRow;
+      const entries = items.slice(start, start + perRow);
+      return <div className="e-media-row" data-single={entries.length === 1 || undefined} key={entries[0].key}>
+        {entries.map((item, index) => {
+          const source = media(item.image);
+          const ratio = ratios[source] ?? fallbackRatio;
+          const updateRatio: SetRatio = next => {
+            setRatios(current => current[source] === next ? current : { ...current, [source]: next });
+          };
+          return <div className="e-media-cell" style={{ '--photo-ratio': ratio, flexGrow: ratio * 10 } as CSSProperties} key={item.key}>
+            {render(item, updateRatio, start + index)}
+          </div>;
+        })}
+      </div>;
+    })}
+  </div>;
+}
+
+function CatalogCard({ product, eager, editing, onRatio }: {
+  product: StoreProduct; eager: boolean; editing: boolean; onRatio: SetRatio;
+}) {
   const card = <Link to={'/product-page/' + product.s} className="e-list-card e-reveal">
-    <div className="e-product-frame"><FittedPhoto photo={product.i[0]} alt={product.n} eager={eager}/></div>
+    <div className="e-product-frame"><FittedPhoto photo={product.i[0]} alt={product.n} eager={eager} onRatio={onRatio}/></div>
     <div className="e-card-caption"><h3>{product.n}</h3><div className="e-card-meta">
       <span>{money(product.p)}</span>{product.a === 'OUT_OF_STOCK' && <small>Out of stock</small>}
     </div></div>
   </Link>;
   return editing ? <div className="visual-card"><EditChip label={'Edit ' + product.n} product={product.s}/>{card}</div> : card;
 }
+
+function CatalogGrid({ products, style, editing }: { products: StoreProduct[]; style: string; editing: boolean }) {
+  return <MediaRows
+    items={products.map(product => ({ key: product.s, image: product.i[0], product }))}
+    className={'e-catalog-grid e-catalog-' + style}
+    columns={style === 'all' || style === 'ppp' ? 4 : 3}
+    render={({ product }, onRatio, index) =>
+      <CatalogCard product={product} eager={index < 4} editing={editing} onRatio={onRatio}/>}
+  />;
+}
 function getCart():Item[]{try{return JSON.parse(localStorage.getItem('eomc-replica-cart-v1')||'[]')}catch{return []}}
-function useReveal(){const {pathname}=useLocation();const {products,pages}=useStorefront();useEffect(()=>{window.scrollTo(0,0)},[pathname]);useEffect(()=>{const observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('shown');observer.unobserve(e.target)}}),{threshold:.12});document.querySelectorAll('.e-reveal').forEach(n=>observer.observe(n));return ()=>observer.disconnect()},[pathname,products,pages])}
+function useReveal() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    const root = document.querySelector('.eomc-replica');
+    if (!root) return;
+    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('shown');
+      observer.unobserve(entry.target);
+    }), { threshold: 0.12 });
+    const observe = (element: Element) => {
+      if (element.matches('.e-reveal:not(.shown)')) observer.observe(element);
+      element.querySelectorAll('.e-reveal:not(.shown)').forEach(node => observer.observe(node));
+    };
+    observe(root);
+    const changes = new MutationObserver(records => records.forEach(record => {
+      record.addedNodes.forEach(node => { if (node instanceof Element) observe(node); });
+    }));
+    changes.observe(root, { childList: true, subtree: true });
+    return () => { changes.disconnect(); observer.disconnect(); };
+  }, []);
+}
+
 function Header({count,open}:{count:number;open:()=>void}){const [menu,setMenu]=useState(false);const {pathname}=useLocation();const {user,signOut}=useMember();const {pages}=useStorefront();const home=usePage('/');const customLinks=Object.entries(pages).filter(([path,page])=>path.startsWith('/pages/')&&page.nav).map(([path,page])=>[page.title||path.split('/').pop()||'Page',path]);const navigate=useNavigate();useEffect(()=>setMenu(false),[pathname]);useEffect(()=>{if(!menu)return;const close=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.e-menu-root'))setMenu(false)};const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenu(false)};document.addEventListener('click',close);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('click',close);document.removeEventListener('keydown',escape)}},[menu]);const initial=(user?.user_metadata?.display_name||user?.email||'M').charAt(0).toUpperCase();return <header className="e-header"><Link to="/" className="e-brand"><img src={media(home.media?.['Brand logo']?.[0])||logo} alt="Eyes Open Mouths Closed logo"/><span>{home.sections?.['Brand name']||<>EYES OPEN<br/>MOUTHS CLOSED</>}</span></Link><nav className="e-desktop-nav" aria-label="Main navigation">{[['Home','/'],['Shirts','/blank'],['Shorts','/blank-2']].map(([n,url])=><Link key={url} to={url} className={pathname===url?'active':''}>{home.sections?.['Menu label · '+n]||n}</Link>)}</nav><div className="e-header-icons"><button aria-label={'Cart with '+count+' items'} onClick={open} className="e-cart-icon"><svg viewBox="0 0 32 39" width="32" height="39" aria-hidden="true"><path d="M7 13h18l4 24H3z" fill="#0647bd"/><path d="M11 15V8a5 5 0 0 1 10 0v7" stroke="#0647bd" fill="none" strokeWidth="1.2"/></svg><small>{count}</small></button><div className="e-menu-root"><button className="e-member-toggle" onClick={()=>setMenu(!menu)} aria-label="Open site menu" aria-expanded={menu}>{user?<span className="e-member-avatar">{initial}</span>:<UserCircle size={34} fill="#0762b0" color="white"/>}<span className="e-login-label">{user?'':'Log In'}</span><ChevronDown className={menu?'e-menu-chevron open':'e-menu-chevron'} size={23}/></button>{menu&&<div className="e-full-menu" aria-label="All pages">{[...storeLinks.map(([name,path])=>[home.sections?.['Menu label · '+name]||name,path]),...customLinks].map(([name,url])=><Link to={url} key={url} onClick={()=>setMenu(false)} className={pathname===url?'active':''}>{name}</Link>)}{memberLinks.map(([name,url],i)=><Link to={url} key={url} onClick={()=>setMenu(false)} className={(pathname===url?'active ':'')+(i?'e-menu-sub':'')}>{name}</Link>)}<div className="e-menu-rule"/>{user?<button onClick={async()=>{setMenu(false);await signOut();navigate('/')}}>Log Out</button>:<Link to="/login" onClick={()=>setMenu(false)}>Log In</Link>}</div>}</div></div></header>}
 function Hero() {
   const { media: images } = usePage('/');
@@ -92,28 +179,87 @@ function Hero() {
   </section>;
 }
 function Footer(){const home=usePage('/');const sections=home.sections;const safeURL=(value:string|undefined,fallback:string)=>value?.startsWith('https://')?value:fallback;const phone=home.sections?.['Support phone']||'1-888-385-4839';return <footer className="e-footer"><EditChip label="Edit footer and contact" field="Support phone"/><div className="e-footer-brand">EOMC<img src={media(home.media?.['Brand logo']?.[0])||logo} alt="EOMC"/></div><div><a href={safeURL(sections?.['Footer website URL'],'https://www.eyesopenexclusives.com')}>{sections?.['Footer website label']||'eyesopenexclusives.com'}</a><br/><a href={'tel:'+phone.replace(/[^+0-9]/g,'')}>Tel. {phone}</a></div><div className="e-socials">{socials.map(([n,u],i)=><a href={safeURL(sections?.[n+' URL'],u)} key={n} target="_blank" rel="noreferrer" aria-label={n}>{i===0?<Instagram/>:i===1?<Facebook/>:'♪'}</a>)}</div></footer>}
-function Film(){const page=usePage('/');const video=media(page.media?.['Campaign video']?.[0]||campaign);const poster=media(page.media?.['Campaign poster']?.[0]||homepageDefaults.media['Campaign poster'][0]);const [playing,setPlaying]=useState(false);useEffect(()=>{const node=document.querySelector<HTMLVideoElement>('.e-video video');if(!node)return;const observer=new IntersectionObserver(([entry])=>{if(entry.isIntersecting&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){void node.play().catch(()=>{});}else{node.pause()}},{threshold:.2});observer.observe(node);return ()=>observer.disconnect()},[]);return <section className="e-video" aria-label="EOMC campaign video"><EditChip label="Edit campaign video" field="Campaign video"/><video src={video} poster={poster} muted loop playsInline preload="metadata" controls onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} aria-label="EOMC campaign film"/>{!playing&&<button className="e-film-play" onClick={()=>{const v=document.querySelector<HTMLVideoElement>('.e-video video');if(v)void v.play().catch(()=>{});}} aria-label="Play campaign video">▶</button>}</section>}
+function Film() {
+  const page = usePage('/');
+  const video = media(page.media?.['Campaign video']?.[0] || campaign);
+  const poster = media(page.media?.['Campaign poster']?.[0] || homepageDefaults.media['Campaign poster'][0]);
+  const player = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [dimensions, setDimensions] = useState<{ video: string; ratio: number }>();
+
+  useEffect(() => {
+    const node = player.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        void node.play().catch(() => {});
+      } else {
+        node.pause();
+      }
+    }, { threshold: 0.2 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [video]);
+
+  return <section className="e-video" aria-label="EOMC campaign video"
+    style={dimensions?.video === video ? { aspectRatio: dimensions.ratio } : undefined}>
+    <EditChip label="Edit campaign video" field="Campaign video"/>
+    <video key={video} ref={player} src={video} poster={poster} muted loop playsInline preload="metadata" controls
+      aria-label="EOMC campaign film"
+      onLoadedMetadata={({ currentTarget: node }) => {
+        if (node.videoWidth && node.videoHeight) setDimensions({ video, ratio: node.videoWidth / node.videoHeight });
+      }}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEmptied={() => setPlaying(false)}/>
+    {!playing && <button type="button" className="e-film-play" aria-label="Play campaign video"
+      onClick={() => void player.current?.play().catch(() => {})}>▶</button>}
+  </section>;
+}
 function Home() {
   const { products } = useStorefront();
   const page = usePage('/');
   const images = (key: keyof typeof homepageDefaults.media) => page.media?.[key] ?? homepageDefaults.media[key];
   const section = (key: keyof typeof homepageDefaults.sections) => page.sections?.[key] ?? homepageDefaults.sections[key];
+  const newArrivals = arrivals.map(([name, path, src], index) => {
+    const product = products.find(item => item.s === arrivalProducts[index]);
+    const originalPhoto = product?.i.some(image => media(image) === src) ? src : product?.i[0] || src;
+    return {
+      key: name,
+      title: page.sections?.['Arrival title · ' + name] || product?.n || name,
+      image: page.media?.['New arrival photos']?.[index] || originalPhoto,
+      path: product ? '/product-page/' + product.s : '/' + path,
+    };
+  });
+  const featured = images('Featured photos').map((image, index) => ({ key: String(index), image }));
+  const feedback = images('Testimonial photos').map((image, index) => ({ key: String(index), image }));
   return <><PageIntro path="/" /><Hero/>
     <section className="e-top e-reveal"><EditChip label="Edit top sellers" field="Top sellers"/><h2>{section('Top sellers')}</h2><div className="e-gallery">{images('Top seller photos').map((src, index) => <img key={index} src={media(src)} alt={'EOMC top seller ' + (index + 1)} loading="lazy"/>)}</div></section>
     <section className="e-arrivals"><EditChip label="Edit new arrivals" field="New arrivals"/><h2 className="e-reveal">{section('New arrivals')}</h2>
-      <div className="e-arrival-grid">{arrivals.map(([name, path, src], index) => {
-        const product = products.find(item => item.s === arrivalProducts[index]);
-        const title = page.sections?.['Arrival title · ' + name] || product?.n || name;
-        const originalPhoto = product?.i.some(image => media(image) === src) ? src : product?.i[0] || src;
-        const image = page.media?.['New arrival photos']?.[index] || originalPhoto;
-        return <Link className="e-arrival e-reveal" key={name} to={product ? '/product-page/' + product.s : '/' + path}>
-          <div className="e-product-frame"><FittedPhoto photo={image} alt={title}/></div><h3>{title}</h3>
-        </Link>;
-      })}</div>
+      <MediaRows items={newArrivals} className="e-arrival-grid" columns={3}
+        render={(entry, onRatio) => <Link className="e-arrival e-reveal" to={entry.path}>
+          <div className="e-product-frame"><FittedPhoto photo={entry.image} alt={entry.title} onRatio={onRatio}/></div>
+          <h3>{entry.title}</h3>
+        </Link>}/>
     </section>
-    <section className="e-featured" style={{backgroundImage: 'url("' + media(images('Featured background')[0]) + '")'}}><EditChip label="Edit featured collection" field="Featured collection"/><h2 className="e-reveal">{section('Featured collection')}</h2><div className="e-bear-images">{images('Featured photos').map((src,index) => <Link to="/blank-4-2-3-1" key={index} className="e-reveal"><img src={media(src)} alt="Bear Minimum Bag collection" loading="lazy"/></Link>)}</div></section>
+    <section className="e-featured" style={{backgroundImage: 'url("' + media(images('Featured background')[0]) + '")'}}>
+      <EditChip label="Edit featured collection" field="Featured collection"/>
+      <h2 className="e-reveal">{section('Featured collection')}</h2>
+      <MediaRows items={featured} className="e-bear-images" columns={2} fallbackRatio={1}
+        render={({ image }, onRatio) => <Link to="/blank-4-2-3-1" className="e-reveal">
+          <div className="e-product-frame"><FittedPhoto photo={image} alt="Bear Minimum Bag collection" onRatio={onRatio}/></div>
+        </Link>}/>
+    </section>
     <section className="e-collections"><EditChip label="Edit collection covers" field="Collection cover photos"/><h2>{section('Collections')}</h2><div className="e-tiles">{tiles.map(([name,path,src], index) => <Link className="e-tile e-reveal" to={'/'+path} key={name}><img src={media(images('Collection cover photos')[index] || src)} alt="" loading="lazy"/><span>{page.sections?.['Collection title · '+name]||name}</span></Link>)}</div></section>
-    <Film/><section className="e-customers"><EditChip label="Edit testimonials" field="Testimonial photos"/><p>Happy Customers</p><h2>{section('Testimonials')}</h2><div>{images('Testimonial photos').map((src,index) => <img className="e-reveal" key={index} src={media(src)} alt="EOMC customer feedback" loading="lazy"/>)}</div></section><Footer/>
+    <Film/>
+    <section className="e-customers">
+      <EditChip label="Edit testimonials" field="Testimonial photos"/>
+      <p>Happy Customers</p><h2>{section('Testimonials')}</h2>
+      <MediaRows items={feedback} className="e-testimonial-grid" columns={3} mobileColumns={3} fallbackRatio={0.6}
+        render={({ image }, onRatio, index) => <div className="e-product-frame e-reveal">
+          <FittedPhoto photo={image} alt={'EOMC customer photo ' + (index + 1)} onRatio={onRatio}/>
+        </div>}/>
+    </section>
+    <Footer/>
+
   </>;
 }
 function CollectionPage() {
@@ -133,9 +279,7 @@ function CollectionPage() {
     <PageIntro path={path} heading={group.title}/>
     <section className="e-catalog-section" aria-label={page.title || group.title}>
       <EditChip label="Edit collection products" page={path} field="Products in this collection"/>
-      {entries.length ? <div className={'e-catalog-grid e-catalog-' + group.style}>
-        {entries.map((product, index) => <CatalogCard key={product.s} product={product} eager={index < 4} editing={editing}/>)}
-      </div> : <p className="e-empty">There are no products in this collection yet.</p>}
+      {entries.length ? <CatalogGrid products={entries} style={group.style} editing={editing}/> : <p className="e-empty">There are no products in this collection yet.</p>}
     </section>
   </>;
 }
@@ -152,9 +296,7 @@ function AllProducts() {
   const editing = useVisualMode();
   return <section className="e-catalog-section e-all">
     <PageIntro path="/category/all-products" heading="All Products"/>
-    <div className="e-catalog-grid e-catalog-all">
-      {products.map((product, index) => <CatalogCard key={product.s} product={product} eager={index < 4} editing={editing}/>)}
-    </div>
+    <CatalogGrid products={products} style="all" editing={editing}/>
   </section>;
 }
 function Details({add}:{add:(slug:string,choices:string,qty:number)=>void}){const {slug}=useParams();const {products}=useStorefront();const p=products.find(x=>x.s===slug);return p?<ProductView key={p.id} product={p} add={add}/>:<NotFound/>}
