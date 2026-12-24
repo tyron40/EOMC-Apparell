@@ -66,7 +66,7 @@
 .e-gallery, .e-arrival-grid, .e-tiles, .e-bear-images { max-width: var(--store-width); margin-inline: auto; gap: var(--store-gap); }
 .e-gallery img { height: auto; }
 .e-arrivals { width: auto; }
-.e-media-rows { display: grid; gap: clamp(18px, 3vw, 42px); }
+.e-media-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(18px, 3vw, 42px); }
 .e-media-row { display: flex; align-items: flex-start; gap: var(--store-gap); min-width: 0; }
 .e-media-row[data-single] { width: min(100%, 420px); margin-inline: auto; }
 .e-media-cell { flex-basis: 0; min-width: 0; }
