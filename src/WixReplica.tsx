@@ -8,6 +8,8 @@ import { EditChip, VisualEditor, useVisualMode } from './VisualEditor';
 import './StoreAdmin.css';
 import { MemberProvider, useMember, MemberPage, MemberAuth, memberLinks } from './WixMembers';
 import './WixReplica.css';
+import '@fontsource/barlow-condensed/latin-800.css';
+import './EOMCDark.css';
 
 const base='https://robertstyron40.wixstudio.com/eyesopenmouthsclosed';
 const media = imageUrl;
@@ -21,12 +23,12 @@ const arrivalProducts = ['jersey-org', 'copy-of-copy-of-ppp-set-purp', 'eomc-ins
 const tiles=[['SWEATERS','blank-4',photo('c5e457e936a14b2db45cdfd704848280')],['SHORTS','blank-2',photo('1b7818cd7f504deb9034a02a606075af')],['SHIRTS','blank',photo('47356c29407c49108b7b935ab9df8d28')],['HOODIES','blank-4-1',photo('f445ab7177534816858422cdf0b45dc0','png')],['BEAR MINIMUM BAGS','blank-4-2-3-1',photo('dd934356331143a1b51c96eb109d7363','jpeg')],['SETS','blank-4-2',photo('3e299f9750b346c397cdd5a9c8400a00')]];
 const storeLinks=[['Home','/'],['Shorts','/blank-2'],['Shirts','/blank'],['Hoodies','/blank-4-1'],['Leather sets','/blank-4-2-1'],['PPP SETS','/blank-4-2-2'],['Jerseys','/blank-4-2-3'],['Sweaters','/blank-4'],['EOMC ZipOff sets','/blank-4-2-1-2'],['Bag Collection','/blank-4-2-3-1'],['Puffer sets','/blank-4-2']];
 const socials=[['Instagram','https://instagram.com/eyesopenn__?igsh=MW9vZzA0Y3Nqem90bw=='],['Facebook','https://facebook.com/share/1Ave9nqkvN/?mibextid=LQQJ4d'],['TikTok','https://tiktok.com/@aww_mannnn?_t=ZT-8rzCeVH2JJe&_r=1']];
-const campaign = 'https://video.wixstatic.com/video/6297e0_d0432e95c0ea4461a49643512fa32c5e/720p/mp4/file.mp4';
 const heroMobileImages = hero.map(([id, ext, fp]) => photo(id, ext) + '/v1/fill/w_720,h_960,fp_' + fp + ',q_85/slide.' + ext);
 const heroImages = hero.map(([id, ext, fp]) => photo(id, ext) + '/v1/fill/w_1348,h_920,fp_' + fp + ',q_85/slide.' + ext);
 const testimonials = [photo('644a9d1087494959a14db11c76e6089f','png'), photo('717c481be47a4e7191ba9930ca648e56'), photo('2a7c103c19aa401fbd9a87f898bd3bc0')];
 export const homepageDefaults = {
-  sections: { 'Top sellers':'TOP SELLERS', 'New arrivals':'NEW ARRIVALS', 'Featured collection':'THE BEAR MINIMUM BAG COLLECTION', 'Collections':'COLLECTIONS', 'Testimonials':'What they’re saying', 'Brand name':'EYES OPEN MOUTHS CLOSED', 'Support phone':'1-888-385-4839',
+  sections: { 'Top sellers':'TOP SELLERS', 'New arrivals':'NEW ARRIVALS', 'Featured collection':'THE BEAR MINIMUM BAG COLLECTION', 'Collections':'COLLECTIONS', 'Testimonials':'Seen on you', 'Hero headline':'Eyes open.', 'Hero accent':'Mouths closed.',
+    'Hero description':'Graphic streetwear, matching sets and Bear Minimum bags.', 'Brand name':'EYES OPEN MOUTHS CLOSED', 'Support phone':'1-888-385-4839',
     'Footer website label':'eyesopenexclusives.com', 'Footer website URL':'https://www.eyesopenexclusives.com',
     ...Object.fromEntries(socials.map(([name, url]) => [name + ' URL', url])),
     ...Object.fromEntries(storeLinks.map(([name]) => ['Menu label · ' + name, name])),
@@ -36,7 +38,7 @@ export const homepageDefaults = {
   media: { 'Brand logo':[logo], 'Hero slideshow':heroImages, 'Top seller photos':gallery, 'New arrival photos':arrivals.map(row=>row[2]),
     'Collection cover photos':tiles.map(row=>row[2]), 'Featured background':[media('nsplsh_1c679feb62c648a88a0bec7103bfe7a4~mv2.jpg')],
     'Featured photos':['dd934356331143a1b51c96eb109d7363','5309fd86eb0e4e758cdcf4d31694d1c8'].map(id=>photo(id,'jpeg')),
-    'Testimonial photos':testimonials, 'Campaign video':[campaign], 'Campaign poster':[media('6297e0_d0432e95c0ea4461a49643512fa32c5ef000.jpg')] },
+    'Testimonial photos':testimonials, 'Campaign poster':[media('6297e0_d0432e95c0ea4461a49643512fa32c5ef000.jpg')] },
 };
 const money=(n:number|string)=>'$'+Number(n).toFixed(2);
 type Item={slug:string;choices:string;qty:number};
@@ -208,15 +210,12 @@ function Header({ count, open }: { count: number; open: () => void }) {
       <span>{home.sections?.['Brand name'] || <>EYES OPEN<br/>MOUTHS CLOSED</>}</span>
     </Link>
     <nav className="e-desktop-nav" aria-label="Main navigation">
-      {['/', '/blank', '/blank-2'].map(url =>
-        <Link key={url} to={url} className={current(url) ? 'active' : ''}>{labels.get(url)}</Link>)}
+      {['/category/all-products', '/blank-4-2-3-1', '/blank-4-2'].map(url =>
+        <Link key={url} to={url} className={current(url) ? 'active' : ''}>{url === '/category/all-products' ? 'Shop all' : labels.get(url)}</Link>)}
     </nav>
     <div className="e-header-icons">
       <button type="button" aria-label={'Cart with ' + count + ' items'} onClick={() => { dismissMenu(); open(); }} className="e-cart-icon">
-        <svg viewBox="0 0 32 39" width="32" height="39" aria-hidden="true">
-          <path d="M7 13h18l4 24H3z" fill="#0647bd"/>
-          <path d="M11 15V8a5 5 0 0 1 10 0v7" stroke="#0647bd" fill="none" strokeWidth="1.2"/>
-        </svg>
+        <ShoppingBag size={23} aria-hidden="true"/>
         <small>{count}</small>
       </button>
       <div className="e-menu-root" ref={menuRoot}>
@@ -281,67 +280,65 @@ function Header({ count, open }: { count: number; open: () => void }) {
   </header>;
 }
 function Hero() {
-  const { media: images } = usePage('/');
-  const slides = (images?.['Hero slideshow'] || heroImages).map(media).filter(Boolean);
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const count = slides.length;
-  useEffect(() => {
-    if (count < 2 || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = setInterval(() => setIndex(current => (current + 1) % count), 5000);
-    return () => clearInterval(timer);
-  }, [paused, count]);
-  if (!count) return <EditChip label="Edit hero slideshow" field="Hero slideshow"/>;
-  return <section className="e-hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} aria-label="Featured fashion slideshow">
-    <EditChip label="Edit hero slideshow" field="Hero slideshow"/>
-    {slides.map((src, i) => {
-      const mobile = heroMobileImages[heroImages.indexOf(src)];
-      return <picture key={i}>
-        {mobile && <source media="(max-width: 750px)" srcSet={mobile}/>}
-        <img className={i === index % count ? 'active' : ''} src={src}
-          alt={'EOMC fashion campaign ' + (i + 1)} loading={i === 0 ? 'eager' : 'lazy'} />
-      </picture>;
-    })}
-    {count > 1 && <><button className="e-prev" aria-label="Previous slide" onClick={() => setIndex((index + count - 1) % count)}><ArrowLeft/></button>
-    <button className="e-next" aria-label="Next slide" onClick={() => setIndex((index + 1) % count)}><ArrowRight/></button></>}
-  </section>;
-}
-function Footer(){const home=usePage('/');const sections=home.sections;const safeURL=(value:string|undefined,fallback:string)=>value?.startsWith('https://')?value:fallback;const phone=home.sections?.['Support phone']||'1-888-385-4839';return <footer className="e-footer"><EditChip label="Edit footer and contact" field="Support phone"/><div className="e-footer-brand">EOMC<img src={media(home.media?.['Brand logo']?.[0])||logo} alt="EOMC"/></div><div><a href={safeURL(sections?.['Footer website URL'],'https://www.eyesopenexclusives.com')}>{sections?.['Footer website label']||'eyesopenexclusives.com'}</a><br/><a href={'tel:'+phone.replace(/[^+0-9]/g,'')}>Tel. {phone}</a></div><div className="e-socials">{socials.map(([n,u],i)=><a href={safeURL(sections?.[n+' URL'],u)} key={n} target="_blank" rel="noreferrer" aria-label={n}>{i===0?<Instagram/>:i===1?<Facebook/>:'♪'}</a>)}</div></footer>}
-function Film() {
   const page = usePage('/');
-  const video = media(page.media?.['Campaign video']?.[0] || campaign);
-  const poster = media(page.media?.['Campaign poster']?.[0] || homepageDefaults.media['Campaign poster'][0]);
-  const player = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [dimensions, setDimensions] = useState<{ video: string; ratio: number }>();
-
-  useEffect(() => {
-    const node = player.current;
-    if (!node) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        void node.play().catch(() => {});
-      } else {
-        node.pause();
-      }
-    }, { threshold: 0.2 });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [video]);
-
-  return <section className="e-video" aria-label="EOMC campaign video"
-    style={dimensions?.video === video ? { aspectRatio: dimensions.ratio } : undefined}>
-    <EditChip label="Edit campaign video" field="Campaign video"/>
-    <video key={video} ref={player} src={video} poster={poster} muted loop playsInline preload="metadata" controls
-      aria-label="EOMC campaign film"
-      onLoadedMetadata={({ currentTarget: node }) => {
-        if (node.videoWidth && node.videoHeight) setDimensions({ video, ratio: node.videoWidth / node.videoHeight });
-      }}
-      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEmptied={() => setPlaying(false)}/>
-    {!playing && <button type="button" className="e-film-play" aria-label="Play campaign video"
-      onClick={() => void player.current?.play().catch(() => {})}>▶</button>}
+  const slides = (page.media?.['Hero slideshow'] || heroImages).map(media).filter(Boolean);
+  const [index, setIndex] = useState(0);
+  const count = slides.length;
+  const active = count ? index % count : 0;
+  const mobilePhoto = heroMobileImages[heroImages.indexOf(slides[active])];
+  const headline = page.sections?.['Hero headline'] || homepageDefaults.sections['Hero headline'];
+  const accent = page.sections?.['Hero accent'] || homepageDefaults.sections['Hero accent'];
+  return <section className="e-hero" aria-label="EOMC campaign">
+    <div className="e-hero-photos">
+      {slides[active] && <picture>
+        {mobilePhoto && <source media="(max-width: 750px)" srcSet={mobilePhoto}/>}
+        <img className="active" src={slides[active]} alt={'EOMC campaign photo ' + (active + 1)}
+          fetchPriority={active === 0 ? 'high' : 'auto'} />
+      </picture>}
+    </div>
+    <div className="e-hero-content">
+      <EditChip label="Edit hero headline" field="Hero headline"/>
+      <EditChip label="Edit hero slideshow" field="Hero slideshow"/>
+      <h1>{headline}<span>{accent}</span></h1>
+      <p>{page.sections?.['Hero description'] ?? homepageDefaults.sections['Hero description']}</p>
+      <div className="e-hero-links">
+        <Link className="e-cta" to="/category/all-products">Shop all <ArrowRight size={18} aria-hidden="true"/></Link>
+        <Link className="e-cta e-cta-outline" to="/blank-4-2-3-1">Shop bags</Link>
+      </div>
+    </div>
+    {count > 1 && <div className="e-hero-controls" aria-label="Campaign photo controls">
+      <button type="button" aria-label="Previous slide" onClick={() => setIndex((active + count - 1) % count)}><ArrowLeft size={18}/></button>
+      <span aria-live="polite">{String(active + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}</span>
+      <button type="button" aria-label="Next slide" onClick={() => setIndex((active + 1) % count)}><ArrowRight size={18}/></button>
+    </div>}
   </section>;
 }
+
+function Footer() {
+  const home = usePage('/');
+  const sections = home.sections;
+  const safeURL = (value: string | undefined, fallback: string) => value?.startsWith('https://') ? value : fallback;
+  const phone = sections?.['Support phone'] || '1-888-385-4839';
+  return <footer className="e-footer">
+    <div className="e-footer-inner">
+      <div>
+        <Link to="/" className="e-footer-brand"><img src={media(home.media?.['Brand logo']?.[0]) || logo} alt=""/>EOMC</Link>
+        <a href={safeURL(sections?.['Footer website URL'], 'https://www.eyesopenexclusives.com')}>
+          {sections?.['Footer website label'] || 'eyesopenexclusives.com'}
+        </a>
+      </div>
+      <div><h2>Shop</h2><Link to="/category/all-products">All products</Link><Link to="/blank-4-2-3-1">Bags</Link><Link to="/blank-4-2">Sets</Link></div>
+      <div><h2>Help</h2><Link to="/account/my-orders">My orders</Link><a href={'tel:' + phone.replace(/[^+0-9]/g, '')}>{phone}</a>
+        <EditChip label="Edit footer and contact" field="Support phone"/><Chat/>
+      </div>
+      <div><h2>Follow</h2><div className="e-socials">
+        {socials.map(([name, url], index) => <a href={safeURL(sections?.[name + ' URL'], url)}
+          key={name} target="_blank" rel="noreferrer" aria-label={name}>{index === 0 ? <Instagram/> : index === 1 ? <Facebook/> : '♪'}</a>)}
+      </div></div>
+    </div>
+  </footer>;
+}
+
 function Home() {
   const { products } = useStorefront();
   const page = usePage('/');
@@ -355,39 +352,69 @@ function Home() {
       title: page.sections?.['Arrival title · ' + name] || product?.n || name,
       image: page.media?.['New arrival photos']?.[index] || originalPhoto,
       path: product ? '/product-page/' + product.s : '/' + path,
+      price: product?.p,
+      soldOut: product?.a === 'OUT_OF_STOCK',
     };
   });
   const featured = images('Featured photos').map((image, index) => ({ key: String(index), image }));
   const feedback = images('Testimonial photos').map((image, index) => ({ key: String(index), image }));
-  return <><PageIntro path="/" /><Hero/>
-    <section className="e-top e-reveal"><EditChip label="Edit top sellers" field="Top sellers"/><h2>{section('Top sellers')}</h2><div className="e-gallery">{images('Top seller photos').map((src, index) => <img key={index} src={media(src)} alt={'EOMC top seller ' + (index + 1)} loading="lazy"/>)}</div></section>
-    <section className="e-arrivals"><EditChip label="Edit new arrivals" field="New arrivals"/><h2 className="e-reveal">{section('New arrivals')}</h2>
-      <MediaRows items={newArrivals} className="e-arrival-grid" columns={3}
+  const poster = media(images('Campaign poster')[0]);
+  return <>
+    {(page.title || page.text || page.image) && <PageIntro path="/" />}
+    <Hero/>
+    <section className="e-arrivals">
+      <EditChip label="Edit new arrivals" field="New arrivals"/>
+      <div className="e-section-heading">
+        <h2>{section('New arrivals')}</h2>
+        <Link to="/category/all-products">Shop all <ArrowRight size={17} aria-hidden="true"/></Link>
+      </div>
+      <MediaRows items={newArrivals} className="e-arrival-grid" columns={4}
         render={(entry, onRatio) => <Link className="e-arrival e-reveal" to={entry.path}>
           <div className="e-product-frame"><FittedPhoto photo={entry.image} alt={entry.title} onRatio={onRatio}/></div>
-          <h3>{entry.title}</h3>
+          <div className="e-card-caption"><h3>{entry.title}</h3>
+            <div className="e-card-meta">{entry.price !== undefined && <span>{money(entry.price)}</span>}
+              {entry.soldOut && <small>Out of stock</small>}</div>
+          </div>
         </Link>}/>
     </section>
-    <section className="e-featured" style={{backgroundImage: 'url("' + media(images('Featured background')[0]) + '")'}}>
-      <EditChip label="Edit featured collection" field="Featured collection"/>
-      <h2 className="e-reveal">{section('Featured collection')}</h2>
-      <MediaRows items={featured} className="e-bear-images" columns={2} fallbackRatio={1}
-        render={({ image }, onRatio) => <Link to="/blank-4-2-3-1" className="e-reveal">
-          <div className="e-product-frame"><FittedPhoto photo={image} alt="Bear Minimum Bag collection" onRatio={onRatio}/></div>
-        </Link>}/>
+    <section className="e-featured" style={{backgroundImage: 'linear-gradient(#151711ed, #151711ed), url("' + media(images('Featured background')[0]) + '")'}}>
+      <div className="e-featured-inner">
+        <div className="e-featured-copy">
+          <EditChip label="Edit featured collection" field="Featured collection"/>
+          <h2>{section('Featured collection')}</h2>
+          <Link className="e-cta" to="/blank-4-2-3-1">Shop the bags <ArrowRight size={18} aria-hidden="true"/></Link>
+        </div>
+        <MediaRows items={featured} className="e-bear-images" columns={2} fallbackRatio={1}
+          render={({ image }, onRatio) => <Link to="/blank-4-2-3-1" className="e-reveal">
+            <div className="e-product-frame"><FittedPhoto photo={image} alt="Bear Minimum Bag collection" onRatio={onRatio}/></div>
+          </Link>}/>
+      </div>
     </section>
-    <section className="e-collections"><EditChip label="Edit collection covers" field="Collection cover photos"/><h2>{section('Collections')}</h2><div className="e-tiles">{tiles.map(([name,path,src], index) => <Link className="e-tile e-reveal" to={'/'+path} key={name}><img src={media(images('Collection cover photos')[index] || src)} alt="" loading="lazy"/><span>{page.sections?.['Collection title · '+name]||name}</span></Link>)}</div></section>
-    <Film/>
+    <section className="e-collections">
+      <EditChip label="Edit collection covers" field="Collection cover photos"/>
+      <div className="e-section-heading"><h2>{section('Collections')}</h2></div>
+      <div className="e-tiles">{tiles.map(([name,path,src], index) => <Link className="e-tile e-reveal" to={'/'+path} key={name}>
+        <img src={media(images('Collection cover photos')[index] || src)} alt="" loading="lazy"/>
+        <span>{page.sections?.['Collection title · '+name]||name}<ArrowRight size={19} aria-hidden="true"/></span>
+      </Link>)}</div>
+    </section>
+    <section className="e-top">
+      <EditChip label="Edit top sellers" field="Top sellers"/>
+      <div className="e-section-heading"><h2>{section('Top sellers')}</h2></div>
+      <div className="e-gallery">{images('Top seller photos').map((src, index) => <FittedPhoto key={index} photo={src} alt={'EOMC look ' + (index + 1)}/>)}</div>
+    </section>
+    {poster && <div className="e-campaign-still">
+      <EditChip label="Edit campaign poster" field="Campaign poster"/>
+      <FittedPhoto photo={poster} alt="Eyes Open Mouths Closed campaign artwork" size={1400}/>
+    </div>}
     <section className="e-customers">
       <EditChip label="Edit testimonials" field="Testimonial photos"/>
-      <p>Happy Customers</p><h2>{section('Testimonials')}</h2>
+      <div className="e-section-heading"><h2>{section('Testimonials')}</h2></div>
       <MediaRows items={feedback} className="e-testimonial-grid" columns={3} mobileColumns={3} fallbackRatio={0.6}
         render={({ image }, onRatio, index) => <div className="e-product-frame e-reveal">
           <FittedPhoto photo={image} alt={'EOMC customer photo ' + (index + 1)} onRatio={onRatio}/>
         </div>}/>
     </section>
-    <Footer/>
-
   </>;
 }
 function CollectionPage() {
@@ -417,14 +444,22 @@ function CustomStorePage() {
   const path = '/pages/' + slug;
   const { pages } = useStorefront();
   const page = pages[path];
-  return page ? <><PageIntro path={path} heading={page.title || slug}/><Footer/></> : <NotFound/>;
+  return page ? <><PageIntro path={path} heading={page.title || slug}/></> : <NotFound/>;
 }
 function AllProducts() {
   const { products } = useStorefront();
   const editing = useVisualMode();
+  const [query, setQuery] = useState('');
+  const normalized = query.trim().toLowerCase();
+  const shown = normalized ? products.filter(product => product.n.toLowerCase().includes(normalized)) : products;
   return <section className="e-catalog-section e-all">
     <PageIntro path="/category/all-products" heading="All Products"/>
-    <CatalogGrid products={products} style="all" editing={editing}/>
+    <div className="e-catalog-filter">
+      <label>Search products<input type="search" value={query} onChange={event => setQuery(event.target.value)}/></label>
+      <span role="status">{shown.length} {shown.length === 1 ? 'product' : 'products'}</span>
+    </div>
+    {shown.length ? <CatalogGrid products={shown} style="all" editing={editing}/> :
+      <p className="e-empty">No products match your search.</p>}
   </section>;
 }
 function Details({add}:{add:(slug:string,choices:string,qty:number)=>void}){const {slug}=useParams();const {products}=useStorefront();const p=products.find(x=>x.s===slug);return p?<ProductView key={p.id} product={p} add={add}/>:<NotFound/>}
@@ -483,8 +518,8 @@ function StoreCheckout({items,clear}:{items:Item[];clear:()=>void}) {
     </form>}
   </div></section>;
 }
-function Chat(){const {pathname}=useLocation();const isShopAction=/^\/(?:product(?:-page)?\/|cart(?:-page)?$|checkout$)/.test(pathname);const [open,setOpen]=useState(false);const home=usePage('/');const phone=home.sections?.['Support phone']||'1-888-385-4839';return <div className={isShopAction ? 'e-chat e-chat-inline' : 'e-chat'}>{open&&<aside><button onClick={()=>setOpen(false)} aria-label="Close chat"><X size={20}/></button><h3>Eyes Open Mouths Closed</h3><p>Have a question about an order or collection?</p><a href={'tel:'+phone.replace(/[^+0-9]/g,'')}>Call {phone}</a><a href={socials[0][1]} target="_blank" rel="noreferrer">Message us on Instagram</a><a href={base} target="_blank" rel="noreferrer">Open original store chat ↗</a></aside>}<button className="e-chat-button" onClick={()=>setOpen(!open)} aria-expanded={open}>✦ &nbsp; Chat Agent</button></div>}
-function Store(){const {pathname}=useLocation();const {products,pages}=useStorefront();const editing=useVisualMode();const [cart,setCart]=useState<Item[]>(()=>editing?[]:getCart());const [drawer,showDrawer]=useState(false);useReveal();useEffect(()=>{if(!editing)localStorage.setItem('eomc-replica-cart-v1',JSON.stringify(cart))},[cart,editing]);useEffect(()=>{showDrawer(false);const slug=pathname.split('/').pop()||'';const pageNames:Record<string,string>={'my-account':'My Account','my-wallet':'My Wallet','my-addresses':'My Addresses','my-orders':'My Orders','login':'Log In','register':'Sign Up','cart-page':'My cart','cart':'My cart','checkout':'Checkout','all-products':'All Products','products':'All Products'};document.title=(products.find(p=>p.s===slug)?.n||collections[slug]?.title||pages[pathname]?.title||pageNames[slug]||'Eyes Open Mouths Closed')+' | EOMC'},[pathname,products,pages]);useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(e.key==='Escape')showDrawer(false)};window.addEventListener('keydown',fn);return ()=>window.removeEventListener('keydown',fn)},[]);const add=(slug:string,choices:string,qty:number)=>{setCart(items=>{const existing=items.find(x=>x.slug===slug&&x.choices===choices);return existing?items.map(i=>i===existing?{...i,qty:Math.min(99,i.qty+qty)}:i):[...items,{slug,choices,qty}]});showDrawer(true)};const update=(index:number,qty:number)=>setCart(items=>items.map((x,i)=>i===index?{...x,qty:Math.min(qty,99)}:x).filter(x=>x.qty>0));return <div className="eomc-replica"><EditChip label="Edit header and branding" field="Brand name"/><EditChip label="Edit menu labels" field="Menu label · Home"/><Header count={cart.reduce((n,i)=>n+i.qty,0)} open={()=>showDrawer(true)}/><main><Routes><Route path="/" element={<Home/>}/><Route path="/category/all-products" element={<AllProducts/>}/><Route path="/products" element={<AllProducts/>}/><Route path="/product-page/:slug" element={<Details add={add}/>}/><Route path="/product/:slug" element={<Details add={add}/>}/><Route path="/cart" element={<FullCart items={cart} update={update}/>}/><Route path="/cart-page" element={<FullCart items={cart} update={update}/>}/><Route path="/checkout" element={<StoreCheckout items={cart} clear={()=>setCart([])}/>}/><Route path="/login" element={<MemberAuth/>}/><Route path="/register" element={<MemberAuth register/>}/><Route path="/account/my-account" element={<MemberPage section="account"/>}/><Route path="/account/my-wallet" element={<MemberPage section="wallet"/>}/><Route path="/account/my-addresses" element={<MemberPage section="addresses"/>}/><Route path="/account/my-orders" element={<MemberPage section="orders"/>}/><Route path="/my-account" element={<MemberPage section="account"/>}/><Route path="/my-wallet" element={<MemberPage section="wallet"/>}/><Route path="/my-addresses" element={<MemberPage section="addresses"/>}/><Route path="/my-orders" element={<MemberPage section="orders"/>}/><Route path="/pages/:slug" element={<CustomStorePage/>}/><Route path="/:collection" element={<CollectionPage/>}/><Route path="*" element={<NotFound/>}/></Routes></main><EditChip label="Edit support contact" field="Support phone"/><Chat/>{drawer&&<div className="e-overlay" onClick={()=>showDrawer(false)}><aside className="e-drawer" onClick={e=>e.stopPropagation()} aria-label="Shopping Cart" role="dialog"><div className="e-drawer-head"><h2>Cart <small>({cart.reduce((n,i)=>n+i.qty,0)} items)</small></h2><button onClick={()=>showDrawer(false)} aria-label="Close cart"><X/></button></div><CartContent items={cart} update={update}/>{cart.length>0&&<Link className="e-purchase" to="/cart-page" onClick={()=>showDrawer(false)}>View Cart</Link>}</aside></div>}</div>}
+function Chat(){const [open,setOpen]=useState(false);const home=usePage('/');const phone=home.sections?.['Support phone']||'1-888-385-4839';return <div className="e-chat">{open&&<aside><button onClick={()=>setOpen(false)} aria-label="Close chat"><X size={20}/></button><h3>Eyes Open Mouths Closed</h3><p>Have a question about an order or collection?</p><a href={'tel:'+phone.replace(/[^+0-9]/g,'')}>Call {phone}</a><a href={socials[0][1]} target="_blank" rel="noreferrer">Message us on Instagram</a><a href={base} target="_blank" rel="noreferrer">Open original store chat ↗</a></aside>}<button className="e-chat-button" onClick={()=>setOpen(!open)} aria-expanded={open}>Contact us</button></div>}
+function Store(){const {pathname}=useLocation();const {products,pages}=useStorefront();const editing=useVisualMode();const [cart,setCart]=useState<Item[]>(()=>editing?[]:getCart());const [drawer,showDrawer]=useState(false);useReveal();useEffect(()=>{if(!editing)localStorage.setItem('eomc-replica-cart-v1',JSON.stringify(cart))},[cart,editing]);useEffect(()=>{showDrawer(false);const slug=pathname.split('/').pop()||'';const pageNames:Record<string,string>={'my-account':'My Account','my-wallet':'My Wallet','my-addresses':'My Addresses','my-orders':'My Orders','login':'Log In','register':'Sign Up','cart-page':'My cart','cart':'My cart','checkout':'Checkout','all-products':'All Products','products':'All Products'};document.title=(products.find(p=>p.s===slug)?.n||collections[slug]?.title||pages[pathname]?.title||pageNames[slug]||'Eyes Open Mouths Closed')+' | EOMC'},[pathname,products,pages]);useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(e.key==='Escape')showDrawer(false)};window.addEventListener('keydown',fn);return ()=>window.removeEventListener('keydown',fn)},[]);const add=(slug:string,choices:string,qty:number)=>{setCart(items=>{const existing=items.find(x=>x.slug===slug&&x.choices===choices);return existing?items.map(i=>i===existing?{...i,qty:Math.min(99,i.qty+qty)}:i):[...items,{slug,choices,qty}]});showDrawer(true)};const update=(index:number,qty:number)=>setCart(items=>items.map((x,i)=>i===index?{...x,qty:Math.min(qty,99)}:x).filter(x=>x.qty>0));return <div className="eomc-replica"><EditChip label="Edit header and branding" field="Brand name"/><EditChip label="Edit menu labels" field="Menu label · Home"/><Header count={cart.reduce((n,i)=>n+i.qty,0)} open={()=>showDrawer(true)}/><main><Routes><Route path="/" element={<Home/>}/><Route path="/category/all-products" element={<AllProducts/>}/><Route path="/products" element={<AllProducts/>}/><Route path="/product-page/:slug" element={<Details add={add}/>}/><Route path="/product/:slug" element={<Details add={add}/>}/><Route path="/cart" element={<FullCart items={cart} update={update}/>}/><Route path="/cart-page" element={<FullCart items={cart} update={update}/>}/><Route path="/checkout" element={<StoreCheckout items={cart} clear={()=>setCart([])}/>}/><Route path="/login" element={<MemberAuth/>}/><Route path="/register" element={<MemberAuth register/>}/><Route path="/account/my-account" element={<MemberPage section="account"/>}/><Route path="/account/my-wallet" element={<MemberPage section="wallet"/>}/><Route path="/account/my-addresses" element={<MemberPage section="addresses"/>}/><Route path="/account/my-orders" element={<MemberPage section="orders"/>}/><Route path="/my-account" element={<MemberPage section="account"/>}/><Route path="/my-wallet" element={<MemberPage section="wallet"/>}/><Route path="/my-addresses" element={<MemberPage section="addresses"/>}/><Route path="/my-orders" element={<MemberPage section="orders"/>}/><Route path="/pages/:slug" element={<CustomStorePage/>}/><Route path="/:collection" element={<CollectionPage/>}/><Route path="*" element={<NotFound/>}/></Routes></main><Footer/>{drawer&&<div className="e-overlay" onClick={()=>showDrawer(false)}><aside className="e-drawer" onClick={e=>e.stopPropagation()} aria-label="Shopping Cart" role="dialog"><div className="e-drawer-head"><h2>Cart <small>({cart.reduce((n,i)=>n+i.qty,0)} items)</small></h2><button onClick={()=>showDrawer(false)} aria-label="Close cart"><X/></button></div><CartContent items={cart} update={update}/>{cart.length>0&&<Link className="e-purchase" to="/cart-page" onClick={()=>showDrawer(false)}>View Cart</Link>}</aside></div>}</div>}
 export default function WixReplica({ editMode = false, onSignOut }: { editMode?: boolean; onSignOut?: () => void }) {
   return <BrowserRouter basename={editMode ? '/admin/edit' : undefined}><MemberProvider><StorefrontProvider>
     {editMode && onSignOut ? <VisualEditor signOut={onSignOut}><Store/></VisualEditor> : <Store/>}
