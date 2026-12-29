@@ -412,6 +412,11 @@ function Home() {
   return <>
     {(page.title || page.text || page.image) && <PageIntro path="/" />}
     <Hero/>
+    <section className="e-top">
+      <EditChip label="Edit top sellers" field="Top sellers"/>
+      <div className="e-section-heading"><h2>{section('Top sellers')}</h2></div>
+      <div className="e-gallery">{images('Top seller photos').map((src, index) => <FittedPhoto key={index} photo={src} alt={'EOMC look ' + (index + 1)}/>)}</div>
+    </section>
     <section className="e-arrivals">
       <EditChip label="Edit new arrivals" field="New arrivals"/>
       <div className="e-section-heading">
@@ -447,11 +452,6 @@ function Home() {
         <img src={media(images('Collection cover photos')[index] || src)} alt="" loading="lazy"/>
         <span>{page.sections?.['Collection title · '+name]||name}<ArrowRight size={19} aria-hidden="true"/></span>
       </Link>)}</div>
-    </section>
-    <section className="e-top">
-      <EditChip label="Edit top sellers" field="Top sellers"/>
-      <div className="e-section-heading"><h2>{section('Top sellers')}</h2></div>
-      <div className="e-gallery">{images('Top seller photos').map((src, index) => <FittedPhoto key={index} photo={src} alt={'EOMC look ' + (index + 1)}/>)}</div>
     </section>
     <BearCampaign poster={poster}/>
     <section className="e-customers">
