@@ -179,7 +179,8 @@ export default {
   async fetch(request: Request) {
     const url = new URL(request.url);
     const secret = process.env.EOMC_ORDERS_SESSION_SECRET;
-    const digest = process.env.EOMC_ORDERS_ADMIN_DIGEST;
+    const digests = [process.env.EOMC_ORDERS_ADMIN_DIGEST, process.env.EOMC_ORDERS_ADMIN_SECONDARY_DIGEST]
+      .filter((digest): digest is string => Boolean(digest));
     const action = url.searchParams.get('action');
     if (request.method === 'GET' && ['orders', 'session'].includes(action || '') && (!secret || !authorized(request, secret))) {
       return json({ error: 'Sign in to view orders.' }, 401);
@@ -201,9 +202,9 @@ export default {
 
       if (action === 'logout') return json({}, 200, { 'Set-Cookie': cookie('', 0) });
       if (action === 'login') {
-        if (!secret || !digest) return json({ error: 'Admin access is unavailable.' }, 503);
+        if (!secret || !digests.length) return json({ error: 'Admin access is unavailable.' }, 503);
         const key = createHash('sha256').update(clean(body.key, 128)).digest('hex');
-        if (!equal(key, digest)) return json({ error: 'Check your admin access code.' }, 401);
+        if (!digests.some(digest => equal(key, digest))) return json({ error: 'Check your admin access code.' }, 401);
         const expires = String(Date.now() + sessionSeconds * 1000);
         return json({}, 200, { 'Set-Cookie': cookie(expires + '.' + sign(expires, secret), sessionSeconds) });
       }
