@@ -359,6 +359,36 @@ function Footer() {
   </footer>;
 }
 
+function BearCampaign({ poster }: { poster: string }) {
+  const player = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = player.current;
+    if (!video || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.15)) return;
+      observer.disconnect();
+      if (!video.paused || video.currentTime > 0) return;
+      video.muted = true;
+      void video.play().catch(() => {
+        // Keep native playback controls available when the browser requires a gesture.
+      });
+    }, { threshold: 0.15 });
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <section className="e-campaign-still" aria-labelledby="e-bears-film">
+      <div className="e-section-heading"><h2 id="e-bears-film">Bear Minimum film</h2></div>
+      <EditChip label="Edit campaign poster" field="Campaign poster"/>
+      <video ref={player} controls muted playsInline preload="none" poster={poster} aria-label="Bear Minimum campaign video"
+        src="/api/eomc-content?media=5b63c658-e1b5-4e3f-b3c7-041cea54aa06.mp4"/>
+    </section>
+  );
+}
+
 function Home() {
   const { products } = useStorefront();
   const page = usePage('/');
@@ -423,12 +453,7 @@ function Home() {
       <div className="e-section-heading"><h2>{section('Top sellers')}</h2></div>
       <div className="e-gallery">{images('Top seller photos').map((src, index) => <FittedPhoto key={index} photo={src} alt={'EOMC look ' + (index + 1)}/>)}</div>
     </section>
-    <section className="e-campaign-still" aria-labelledby="e-bears-film">
-      <div className="e-section-heading"><h2 id="e-bears-film">Bear Minimum film</h2></div>
-      <EditChip label="Edit campaign poster" field="Campaign poster"/>
-      <video controls playsInline preload="none" poster={poster} aria-label="Bear Minimum campaign video"
-        src="/api/eomc-content?media=5b63c658-e1b5-4e3f-b3c7-041cea54aa06.mp4"/>
-    </section>
+    <BearCampaign poster={poster}/>
     <section className="e-customers">
       <EditChip label="Edit testimonials" field="Testimonial photos"/>
       <div className="e-section-heading"><h2>{section('Testimonials')}</h2></div>
