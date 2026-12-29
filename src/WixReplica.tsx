@@ -362,13 +362,14 @@ function Footer() {
 function TopSellers({ title, photos }: { title: string; photos: string[] }) {
   const track = useRef<HTMLDivElement>(null);
   const trackId = useId();
+  const touching = useRef(false);
   const [index, setIndex] = useState(0);
   const [visible, setVisible] = useState(false);
   const [rotation, setRotation] = useState<boolean | null>(null);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const slides = photos.filter(photo => Boolean(media(photo)));
   const count = slides.length;
-  const active = Math.min(index, Math.max(0, count - 1));
+  const active = count ? index % count : 0;
   const rotating = rotation ?? !reducedMotion;
 
   const slideWidth = useCallback((node: HTMLDivElement) => {
@@ -376,14 +377,13 @@ function TopSellers({ title, photos }: { title: string; photos: string[] }) {
     return node.children[1].getBoundingClientRect().left - node.children[0].getBoundingClientRect().left;
   }, []);
 
-  const move = useCallback((direction: number) => {
+  function move(direction: number) {
     const node = track.current;
     if (!node || count < 2) return;
-    const requested = active + direction;
-    const next = (requested + count) % count;
-    const wraps = requested !== next;
-    node.scrollTo({ left: next * slideWidth(node), behavior: wraps || reducedMotion ? 'auto' : 'smooth' });
-  }, [active, count, reducedMotion, slideWidth]);
+    const width = slideWidth(node);
+    const next = (active + direction + count) % count;
+    node.scrollLeft = next * width;
+  }
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -399,10 +399,34 @@ function TopSellers({ title, photos }: { title: string; photos: string[] }) {
     return () => observer.disconnect();
   }, [count]);
   useEffect(() => {
-    if (!visible || !rotating || count < 2) return;
-    const timeout = window.setTimeout(() => move(1), 5000);
-    return () => window.clearTimeout(timeout);
-  }, [count, move, rotating, visible]);
+    const node = track.current;
+    if (!node || !visible || !rotating || count < 2) return;
+
+    let frame = 0;
+    let lastTime = 0;
+    let position = node.scrollLeft;
+    let lastWritten = position;
+    let cycle = slideWidth(node) * count;
+    const resize = new ResizeObserver(() => { cycle = slideWidth(node) * count; });
+    resize.observe(node);
+
+    const glide = (time: number) => {
+      const elapsed = lastTime ? Math.min(time - lastTime, 50) : 0;
+      lastTime = time;
+      if (node.scrollLeft !== lastWritten || touching.current) position = node.scrollLeft;
+      if (cycle > 0 && !touching.current) {
+        position = (position + elapsed * 0.042) % cycle;
+        node.scrollLeft = position;
+      }
+      lastWritten = node.scrollLeft;
+      frame = window.requestAnimationFrame(glide);
+    };
+    frame = window.requestAnimationFrame(glide);
+    return () => {
+      resize.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [count, rotating, slideWidth, visible]);
 
   return <section className="e-top" aria-labelledby={trackId + '-title'}>
     <EditChip label="Edit top sellers" field="Top sellers"/>
@@ -422,14 +446,20 @@ function TopSellers({ title, photos }: { title: string; photos: string[] }) {
         </button>
       </div>}
     </div>
-    {count > 0 && <div className="e-seller-track" id={trackId} ref={track} onScroll={event => {
+    {count > 0 && <div className="e-seller-track" id={trackId} ref={track}
+      onTouchStart={() => { touching.current = true; }}
+      onTouchEnd={() => { touching.current = false; }}
+      onTouchCancel={() => { touching.current = false; }}
+      onScroll={event => {
       const node = event.currentTarget;
       const width = slideWidth(node);
-      if (width > 0) setIndex(Math.min(count - 1, Math.max(0, Math.round(node.scrollLeft / width))));
+      if (width > 0) setIndex(Math.max(0, Math.floor((node.scrollLeft + 1) / width)) % count);
     }}>
-      {slides.map((photo, slide) => <div className="e-seller-slide" key={photo + slide}>
-        <FittedPhoto photo={photo} alt={'EOMC look ' + (slide + 1)}/>
-      </div>)}
+      {Array.from({ length: count > 1 ? 3 : 1 }, (_, copy) =>
+        slides.map((photo, slide) => <div className="e-seller-slide" key={copy + '-' + slide} aria-hidden={copy > 0 || undefined}>
+          <FittedPhoto photo={photo} alt={copy === 0 ? 'EOMC look ' + (slide + 1) : ''}/>
+        </div>))}
+
     </div>}
   </section>;
 }
