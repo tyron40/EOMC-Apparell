@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {useCallback,useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {BrowserRouter, Routes, Route, Link, useLocation, useParams, useNavigate} from 'react-router-dom';
 import {ArrowLeft, ArrowRight, X, Minus, Plus, ChevronDown, Instagram, Facebook, MessageCircle, ChevronLeft, ChevronRight, Menu, Home as HomeIcon, LayoutGrid, Shirt, Layers, ShoppingBag, UserRound, FileText, LogIn, LogOut, Pause, Play} from 'lucide-react';
 import { collections } from './wixReplicaData';
@@ -359,6 +359,81 @@ function Footer() {
   </footer>;
 }
 
+function TopSellers({ title, photos }: { title: string; photos: string[] }) {
+  const track = useRef<HTMLDivElement>(null);
+  const trackId = useId();
+  const [index, setIndex] = useState(0);
+  const [visible, setVisible] = useState(false);
+  const [rotation, setRotation] = useState<boolean | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const slides = photos.filter(photo => Boolean(media(photo)));
+  const count = slides.length;
+  const active = Math.min(index, Math.max(0, count - 1));
+  const rotating = rotation ?? !reducedMotion;
+
+  const slideWidth = useCallback((node: HTMLDivElement) => {
+    if (node.children.length < 2) return 0;
+    return node.children[1].getBoundingClientRect().left - node.children[0].getBoundingClientRect().left;
+  }, []);
+
+  const move = useCallback((direction: number) => {
+    const node = track.current;
+    if (!node || count < 2) return;
+    const requested = active + direction;
+    const next = (requested + count) % count;
+    const wraps = requested !== next;
+    node.scrollTo({ left: next * slideWidth(node), behavior: wraps || reducedMotion ? 'auto' : 'smooth' });
+  }, [active, count, reducedMotion, slideWidth]);
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReducedMotion(preference.matches);
+    preference.addEventListener('change', sync);
+    return () => preference.removeEventListener('change', sync);
+  }, []);
+  useEffect(() => {
+    const node = track.current;
+    if (!node || count < 2) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [count]);
+  useEffect(() => {
+    if (!visible || !rotating || count < 2) return;
+    const timeout = window.setTimeout(() => move(1), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [count, move, rotating, visible]);
+
+  return <section className="e-top" aria-labelledby={trackId + '-title'}>
+    <EditChip label="Edit top sellers" field="Top sellers"/>
+    <div className="e-section-heading">
+      <h2 id={trackId + '-title'}>{title}</h2>
+      {count > 1 && <div className="e-seller-controls" aria-label="Top Sellers carousel controls">
+        <button type="button" aria-label="Previous top seller" aria-controls={trackId} onClick={() => move(-1)}>
+          <ArrowLeft size={18} aria-hidden="true"/>
+        </button>
+        <span aria-live={rotating ? 'off' : 'polite'}>{active + 1} / {count}</span>
+        <button type="button" aria-label={rotating ? 'Pause Top Sellers carousel' : 'Play Top Sellers carousel'}
+          aria-controls={trackId} onClick={() => setRotation(!rotating)}>
+          {rotating ? <Pause size={17} aria-hidden="true"/> : <Play size={17} aria-hidden="true"/>}
+        </button>
+        <button type="button" aria-label="Next top seller" aria-controls={trackId} onClick={() => move(1)}>
+          <ArrowRight size={18} aria-hidden="true"/>
+        </button>
+      </div>}
+    </div>
+    {count > 0 && <div className="e-seller-track" id={trackId} ref={track} onScroll={event => {
+      const node = event.currentTarget;
+      const width = slideWidth(node);
+      if (width > 0) setIndex(Math.min(count - 1, Math.max(0, Math.round(node.scrollLeft / width))));
+    }}>
+      {slides.map((photo, slide) => <div className="e-seller-slide" key={photo + slide}>
+        <FittedPhoto photo={photo} alt={'EOMC look ' + (slide + 1)}/>
+      </div>)}
+    </div>}
+  </section>;
+}
+
 function BearCampaign({ poster }: { poster: string }) {
   const player = useRef<HTMLVideoElement>(null);
 
@@ -412,11 +487,7 @@ function Home() {
   return <>
     {(page.title || page.text || page.image) && <PageIntro path="/" />}
     <Hero/>
-    <section className="e-top">
-      <EditChip label="Edit top sellers" field="Top sellers"/>
-      <div className="e-section-heading"><h2>{section('Top sellers')}</h2></div>
-      <div className="e-gallery">{images('Top seller photos').map((src, index) => <FittedPhoto key={index} photo={src} alt={'EOMC look ' + (index + 1)}/>)}</div>
-    </section>
+    <TopSellers title={section('Top sellers')} photos={images('Top seller photos')}/>
     <section className="e-arrivals">
       <EditChip label="Edit new arrivals" field="New arrivals"/>
       <div className="e-section-heading">
