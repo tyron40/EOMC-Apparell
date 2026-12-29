@@ -233,9 +233,15 @@
   position: relative;
   width: min(100% - 2 * var(--store-gutter), 1060px);
   margin: 0 auto clamp(35px, 6vw, 85px);
-  background: var(--surface);
 }
-.eomc-replica .e-campaign-still img { height: auto; }
+.eomc-replica .e-campaign-still video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 4 / 3;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
 
 .eomc-replica .e-footer {
   display: block;

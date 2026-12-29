@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {BrowserRouter, Routes, Route, Link, useLocation, useParams, useNavigate} from 'react-router-dom';
-import {ArrowLeft, ArrowRight, X, Minus, Plus, ChevronDown, Instagram, Facebook, MessageCircle, ChevronLeft, ChevronRight, Menu, Home as HomeIcon, LayoutGrid, Shirt, Layers, ShoppingBag, UserRound, FileText, LogIn, LogOut} from 'lucide-react';
+import {ArrowLeft, ArrowRight, X, Minus, Plus, ChevronDown, Instagram, Facebook, MessageCircle, ChevronLeft, ChevronRight, Menu, Home as HomeIcon, LayoutGrid, Shirt, Layers, ShoppingBag, UserRound, FileText, LogIn, LogOut, Pause, Play} from 'lucide-react';
 import { collections } from './wixReplicaData';
 import { StorefrontProvider, useStorefront, usePage, PageIntro, imageUrl, type StoreProduct, type Contact, blankContact } from './storefrontContent';
 import ProductSpin from './ProductSpin';
@@ -283,11 +283,28 @@ function Hero() {
   const page = usePage('/');
   const slides = (page.media?.['Hero slideshow'] || heroImages).map(media).filter(Boolean);
   const [index, setIndex] = useState(0);
+  const [rotation, setRotation] = useState<boolean | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const rotating = rotation ?? !reducedMotion;
   const count = slides.length;
   const active = count ? index % count : 0;
   const mobilePhoto = heroMobileImages[heroImages.indexOf(slides[active])];
   const headline = page.sections?.['Hero headline'] || homepageDefaults.sections['Hero headline'];
   const accent = page.sections?.['Hero accent'] || homepageDefaults.sections['Hero accent'];
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReducedMotion(preference.matches);
+    preference.addEventListener('change', sync);
+    return () => preference.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!rotating || count < 2) return;
+    const timeout = window.setTimeout(() => setIndex((active + 1) % count), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [active, count, rotating]);
+
   return <section className="e-hero" aria-label="EOMC campaign">
     <div className="e-hero-photos">
       {slides[active] && <picture>
@@ -308,7 +325,10 @@ function Hero() {
     </div>
     {count > 1 && <div className="e-hero-controls" aria-label="Campaign photo controls">
       <button type="button" aria-label="Previous slide" onClick={() => setIndex((active + count - 1) % count)}><ArrowLeft size={18}/></button>
-      <span aria-live="polite">{String(active + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}</span>
+      <span aria-live={rotating ? 'off' : 'polite'}>{String(active + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}</span>
+      <button type="button" aria-label={rotating ? 'Pause slideshow' : 'Play slideshow'} onClick={() => setRotation(!rotating)}>
+        {rotating ? <Pause size={17} aria-hidden="true"/> : <Play size={17} aria-hidden="true"/>}
+      </button>
       <button type="button" aria-label="Next slide" onClick={() => setIndex((active + 1) % count)}><ArrowRight size={18}/></button>
     </div>}
   </section>;
@@ -403,10 +423,12 @@ function Home() {
       <div className="e-section-heading"><h2>{section('Top sellers')}</h2></div>
       <div className="e-gallery">{images('Top seller photos').map((src, index) => <FittedPhoto key={index} photo={src} alt={'EOMC look ' + (index + 1)}/>)}</div>
     </section>
-    {poster && <div className="e-campaign-still">
+    <section className="e-campaign-still" aria-labelledby="e-bears-film">
+      <div className="e-section-heading"><h2 id="e-bears-film">Bear Minimum film</h2></div>
       <EditChip label="Edit campaign poster" field="Campaign poster"/>
-      <FittedPhoto photo={poster} alt="Eyes Open Mouths Closed campaign artwork" size={1400}/>
-    </div>}
+      <video controls playsInline preload="none" poster={poster} aria-label="Bear Minimum campaign video"
+        src="/api/eomc-content?media=5b63c658-e1b5-4e3f-b3c7-041cea54aa06.mp4"/>
+    </section>
     <section className="e-customers">
       <EditChip label="Edit testimonials" field="Testimonial photos"/>
       <div className="e-section-heading"><h2>{section('Testimonials')}</h2></div>

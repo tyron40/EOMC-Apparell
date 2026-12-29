@@ -52,14 +52,38 @@ function reply(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
-async function serveMedia(key: string) {
-  if (!mediaKey.test(key)) return reply({ error: 'Image not found.' }, 404);
+async function serveMedia(key: string, request: Request) {
+  if (!mediaKey.test(key)) return reply({ error: 'Media not found.' }, 404);
   const file = await get('storefront/media/' + key, { access: 'private' });
   if (!file || file.statusCode !== 200) return reply({ error: 'Media not found.' }, 404);
-  return new Response(file.stream, { headers: {
-    'Content-Type': file.blob.contentType, 'X-Content-Type-Options': 'nosniff',
+  const { contentType, size } = file.blob;
+  const headers = new Headers({
+    'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'public, max-age=31536000, immutable',
-  } });
+    'Content-Length': String(size),
+  });
+  if (contentType === 'video/mp4') headers.set('Accept-Ranges', 'bytes');
+  if (request.method === 'HEAD') {
+    await file.stream.cancel();
+    return new Response(null, { headers });
+  }
+  const range = contentType === 'video/mp4' ? request.headers.get('range')?.match(/^bytes=(\d*)-(\d*)$/i) : null;
+  if (!range) return new Response(file.stream, { headers });
+
+  const suffix = range[1] ? null : Number(range[2]);
+  const start = suffix !== null ? Math.max(0, size - suffix) : Number(range[1]);
+  const end = suffix !== null || !range[2] ? size - 1 : Math.min(size - 1, Number(range[2]));
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= size || end < start ||
+      (suffix !== null && (!Number.isSafeInteger(suffix) || suffix <= 0))) {
+    await file.stream.cancel();
+    headers.delete('Content-Length');
+    headers.set('Content-Range', 'bytes */' + size);
+    return new Response(null, { status: 416, headers });
+  }
+  const data = await new Response(file.stream).arrayBuffer();
+  headers.set('Content-Length', String(end - start + 1));
+  headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  return new Response(data.slice(start, end + 1), { status: 206, headers });
 }
 
 async function upload(request: Request) {
@@ -82,7 +106,7 @@ export default {
     const secret = process.env.EOMC_ORDERS_SESSION_SECRET;
     const admin = Boolean(secret && authorized(request, secret));
     try {
-      if (request.method === 'GET' && url.searchParams.has('media')) return await serveMedia(url.searchParams.get('media') || '');
+      if (['GET', 'HEAD'].includes(request.method) && url.searchParams.has('media')) return await serveMedia(url.searchParams.get('media') || '', request);
       if (request.method === 'GET' && !action) {
         const { data } = await readContent();
         return reply({ products: liveCatalog(data), pages: data.pages });
