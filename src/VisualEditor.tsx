@@ -75,7 +75,7 @@ export function VisualEditor({ children, signOut }: { children: ReactNode; signO
       </select></label>
       {product ? <EditChip product={product.s} label="Edit this product"/> :
         editable && <EditChip page={path} label="Edit this page" field="Page heading"/>}
-      <a href={path} target="_blank" rel="noreferrer">Live page <ArrowUpRight size={15}/></a>
+      <a href={path} target="_blank" rel="noreferrer">Public preview <ArrowUpRight size={15}/></a>
       <button type="button" onClick={signOut} aria-label="Sign out"><LogOut size={17}/></button>
     </div>
     <div className="visual-site">{children}</div>

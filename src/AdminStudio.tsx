@@ -143,7 +143,7 @@ export default function AdminStudio({ path }: { path: string }) {
       <a href="/admin" className="studio-brand"><span>EOMC</span> Store admin</a>
       <nav aria-label="Admin navigation">{nav.map(({ path: href, title, Icon }) =>
         <a key={href} href={href} aria-current={href === section.path ? 'page' : undefined}><Icon size={19}/>{title}</a>)}</nav>
-      <div className="studio-side-bottom"><a href="/"><Store size={18}/> View live store</a>
+      <div className="studio-side-bottom"><a href="/admin/edit"><Store size={18}/> View live store</a>
         <button type="button" onClick={signOut} disabled={busy}><LogOut size={18}/> Sign out</button></div>
     </aside>
     <main className="studio-main">
